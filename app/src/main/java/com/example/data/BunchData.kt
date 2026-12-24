@@ -360,6 +360,25 @@ class BunchLocalStore(context: Context) {
         else prefs.edit().putBoolean("dark_override", dark).apply()
     }
 
+    fun loadAppLockEnabled(): Boolean = prefs.getBoolean("applock_enabled", false)
+
+    fun saveAppLockEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("applock_enabled", enabled).apply()
+    }
+
+    fun loadAppLockPinHash(): String? = prefs.getString("applock_pin_hash", null)?.takeIf { it.isNotBlank() }
+
+    fun saveAppLockPinHash(hash: String?) {
+        if (hash.isNullOrBlank()) prefs.edit().remove("applock_pin_hash").apply()
+        else prefs.edit().putString("applock_pin_hash", hash).apply()
+    }
+
+    fun loadAppLockTimeoutSec(): Int = prefs.getInt("applock_timeout_sec", 0)
+
+    fun saveAppLockTimeoutSec(seconds: Int) {
+        prefs.edit().putInt("applock_timeout_sec", seconds).apply()
+    }
+
     fun loadBookOps(keySuffix: String): List<BookOp> {
         val raw = prefs.getString("book_$keySuffix", null) ?: return emptyList()
         val list = mutableListOf<BookOp>()

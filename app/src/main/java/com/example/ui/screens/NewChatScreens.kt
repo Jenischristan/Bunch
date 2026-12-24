@@ -244,52 +244,59 @@ fun NewChatOverlayScreen(
                                 modifier = Modifier.padding(16.dp),
                             )
                         } else {
-                            ppl.forEach { n ->
-                                val selected = n in state.newChatSelectedPeople
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 68.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(if (selected) colors.hot.copy(alpha = 0.18f) else Color.Transparent)
-                                        .combinedClickable(
-                                            onClick = {
-                                                if (state.newChatPickMode) vm.toggleNewChatSelectedPerson(n)
-                                                else vm.startChatWithPerson(n)
-                                            },
-                                            onLongClick = { vm.toggleNewChatSelectedPerson(n, enterPickMode = true) },
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                ppl.forEach { n ->
+                                    val selected = n in state.newChatSelectedPeople
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 68.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(if (selected) colors.hot.copy(alpha = 0.18f) else Color.Transparent)
+                                            .combinedClickable(
+                                                onClick = {
+                                                    if (state.newChatPickMode) vm.toggleNewChatSelectedPerson(n)
+                                                    else vm.startChatWithPerson(n)
+                                                },
+                                                onLongClick = { vm.toggleNewChatSelectedPerson(n, enterPickMode = true) },
+                                            )
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    ) {
+                                        AvatarPhoto(
+                                            photoRef = state.picFor(n),
+                                            name = n,
+                                            size = 48.dp,
                                         )
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                ) {
-                                    AvatarPhoto(
-                                        photoRef = state.picFor(n),
-                                        name = n,
-                                        size = 48.dp,
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = n,
-                                            color = colors.ink,
-                                            fontFamily = HankenGrotesk,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 16.sp,
-                                        )
-                                        Text(
-                                            text = state.usernameFor(n),
-                                            color = colors.soft,
-                                            fontFamily = HankenGrotesk,
-                                            fontSize = 13.5.sp,
-                                        )
-                                    }
-                                    if (selected) {
-                                        Text(
-                                            text = "✓",
-                                            color = colors.ink.copy(alpha = 0.7f),
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 16.sp,
-                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = n,
+                                                color = colors.ink,
+                                                fontFamily = HankenGrotesk,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 16.sp,
+                                            )
+                                            Text(
+                                                text = state.usernameFor(n),
+                                                color = colors.soft,
+                                                fontFamily = HankenGrotesk,
+                                                fontSize = 13.5.sp,
+                                            )
+                                        }
+                                        if (selected) {
+                                            Text(
+                                                text = "✓",
+                                                color = colors.ink.copy(alpha = 0.7f),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 16.sp,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -391,35 +398,42 @@ fun NewChatOverlayScreen(
                                 modifier = Modifier.padding(16.dp),
                             )
                         } else {
-                            candidates.forEach { n ->
-                                val selected = n in state.newChatSelectedPeople
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 68.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(if (selected) colors.hot.copy(alpha = 0.18f) else Color.Transparent)
-                                        .clickable { vm.toggleNewChatSelectedPerson(n) }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                ) {
-                                    AvatarPhoto(photoRef = state.picFor(n), name = n, size = 48.dp)
-                                    Text(
-                                        text = n,
-                                        color = colors.ink,
-                                        fontFamily = HankenGrotesk,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 16.sp,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    if (selected) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                candidates.forEach { n ->
+                                    val selected = n in state.newChatSelectedPeople
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 68.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(if (selected) colors.hot.copy(alpha = 0.18f) else Color.Transparent)
+                                            .clickable { vm.toggleNewChatSelectedPerson(n) }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    ) {
+                                        AvatarPhoto(photoRef = state.picFor(n), name = n, size = 48.dp)
                                         Text(
-                                            text = "✓",
-                                            color = colors.ink.copy(alpha = 0.7f),
+                                            text = n,
+                                            color = colors.ink,
+                                            fontFamily = HankenGrotesk,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 16.sp,
+                                            modifier = Modifier.weight(1f),
                                         )
+                                        if (selected) {
+                                            Text(
+                                                text = "✓",
+                                                color = colors.ink.copy(alpha = 0.7f),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 16.sp,
+                                            )
+                                        }
                                     }
                                 }
                             }

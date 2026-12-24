@@ -25,6 +25,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.ChatItem
@@ -48,6 +52,7 @@ import com.example.ui.components.BunchBottomSheetOverlay
 import com.example.ui.components.BunchTabsBar
 import com.example.ui.components.BunchToast
 import com.example.ui.components.CircularRevealSnapshotOverlay
+import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.ChatScreen
 import com.example.ui.screens.MainShellScreen
 import com.example.ui.screens.NewChatOverlayScreen
@@ -81,10 +86,23 @@ class MainActivity : ComponentActivity() {
             var revealOrigin by remember { mutableStateOf(Offset.Zero) }
             var isCopying by remember { mutableStateOf(false) }
 
-            val onLightHeader = !state.showSplash && !state.showOnboarding
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner, vm) {
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_STOP -> vm.onAppStopped()
+                        Lifecycle.Event.ON_START -> vm.onAppStarted()
+                        else -> Unit
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+
+            val onLightHeader = !state.showSplash && !state.showOnboarding && state.appLockMode == null
             SideEffect {
                 val controller = WindowCompat.getInsetsController(window, view)
-                // Dark Lagoon headers always use white status bar icons; splash/onboarding match theme bg
+                // Dark Lagoon headers always use white status bar icons; splash/onboarding/app-lock match theme bg
                 controller.isAppearanceLightStatusBars = if (onLightHeader) false else !isDark
                 controller.isAppearanceLightNavigationBars = !isDark
             }
@@ -360,6 +378,27 @@ private fun BunchAppRoot(
             onDismiss = vm::dismissDialog,
             onErrorToast = vm::showToast,
         )
+
+        // App Lock PIN overlay (unlock / setup / change / disable)
+        var lastAppLockMode by remember { mutableStateOf(state.appLockMode) }
+        if (state.appLockMode != null) lastAppLockMode = state.appLockMode
+        AnimatedVisibility(
+            visible = state.appLockMode != null,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(180)),
+        ) {
+            val activeMode = state.appLockMode ?: lastAppLockMode
+            if (activeMode != null) {
+                AppLockScreen(
+                    mode = activeMode,
+                    errorMessage = state.appLockError,
+                    errorNonce = state.appLockErrorNonce,
+                    onSubmitPin = vm::submitAppLockPin,
+                    onCancel = vm::dismissAppLockFlow,
+                    onClearError = vm::clearAppLockError,
+                )
+            }
+        }
 
         // Theme circular reveal snapshot overlay
         CircularRevealSnapshotOverlay(

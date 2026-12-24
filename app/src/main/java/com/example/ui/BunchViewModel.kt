@@ -50,6 +50,16 @@ sealed interface NewChatRoute {
     data object EditMe : NewChatRoute
 }
 
+enum class AppLockMode {
+    UNLOCK,
+    SETUP_CREATE,
+    SETUP_CONFIRM,
+    CHANGE_VERIFY,
+    CHANGE_CREATE,
+    CHANGE_CONFIRM,
+    DISABLE_VERIFY,
+}
+
 data class BunchUiState(
     val showSplash: Boolean = true,
     val showOnboarding: Boolean = false,
@@ -115,6 +125,13 @@ data class BunchUiState(
     val newChatSearchQuery: String = "",
     val newChatSelectedPeople: Set<String> = emptySet(),
 
+    // App lock
+    val appLockEnabled: Boolean = false,
+    val appLockTimeoutSec: Int = 0,
+    val appLockMode: AppLockMode? = null,
+    val appLockError: String = "",
+    val appLockErrorNonce: Int = 0,
+
     // Overlays
     val dialog: DialogState? = null,
     val toastMessage: String? = null,
@@ -148,6 +165,8 @@ class BunchViewModel(application: Application) : AndroidViewModel(application) {
     private val _state = MutableStateFlow(
         BunchUiState(
             darkOverride = store.loadDarkOverride(),
+            appLockEnabled = store.loadAppLockEnabled() && store.loadAppLockPinHash() != null,
+            appLockTimeoutSec = store.loadAppLockTimeoutSec(),
         )
     )
     val state: StateFlow<BunchUiState> = _state.asStateFlow()
@@ -155,6 +174,8 @@ class BunchViewModel(application: Application) : AndroidViewModel(application) {
     private var toastJob: Job? = null
     private var bookApplied = false
     private var splashDone = false
+    private var pendingLockPin: String? = null
+    private var backgroundedAtMs: Long = 0L
 
     init {
         viewModelScope.launch {
@@ -170,7 +191,8 @@ class BunchViewModel(application: Application) : AndroidViewModel(application) {
         val curPhone = store.getCurrentPhone()
         val active = curPhone?.let { accounts[it] }
         if (active != null) {
-            finishAuth(active, showWelcomeToast = false)
+            val shouldLock = store.loadAppLockEnabled() && store.loadAppLockPinHash() != null
+            finishAuth(active, showWelcomeToast = false, lockImmediately = shouldLock)
         } else {
             _state.update {
                 it.copy(
@@ -242,6 +264,173 @@ class BunchViewModel(application: Application) : AndroidViewModel(application) {
                 settings = it.settings.copy(themeMode = mode),
             )
         }
+    }
+
+    // ---- App Lock ----
+    fun appLockTimeoutLabel(seconds: Int = _state.value.appLockTimeoutSec): String = when (seconds) {
+        0 -> "Immediately"
+        60 -> "After 1 minute"
+        300 -> "After 5 minutes"
+        1800 -> "After 30 minutes"
+        else -> "Immediately"
+    }
+
+    fun startAppLockFlow(mode: AppLockMode) {
+        pendingLockPin = null
+        _state.update { it.copy(appLockMode = mode, appLockError = "") }
+    }
+
+    fun dismissAppLockFlow() {
+        val current = _state.value.appLockMode
+        if (current == AppLockMode.UNLOCK) return
+        pendingLockPin = null
+        _state.update { it.copy(appLockMode = null, appLockError = "") }
+    }
+
+    fun clearAppLockError() {
+        _state.update { it.copy(appLockError = "") }
+    }
+
+    fun lockAppNow() {
+        if (!_state.value.appLockEnabled || store.loadAppLockPinHash() == null) return
+        _state.update { it.copy(appLockMode = AppLockMode.UNLOCK, appLockError = "") }
+    }
+
+    fun onAppStopped() {
+        backgroundedAtMs = System.currentTimeMillis()
+    }
+
+    fun onAppStarted() {
+        val s = _state.value
+        if (s.showSplash || s.showOnboarding) return
+        if (!s.appLockEnabled || store.loadAppLockPinHash() == null) return
+        if (s.appLockMode != null) return
+        if (backgroundedAtMs == 0L) return
+        val elapsedMs = System.currentTimeMillis() - backgroundedAtMs
+        if (elapsedMs >= s.appLockTimeoutSec * 1000L) {
+            _state.update { it.copy(appLockMode = AppLockMode.UNLOCK, appLockError = "") }
+        }
+    }
+
+    private fun hashAppLockPin(pin: String): String = store.sha256("bunch_applock_v1|$pin")
+
+    private fun triggerAppLockError(message: String) {
+        _state.update {
+            it.copy(
+                appLockError = message,
+                appLockErrorNonce = it.appLockErrorNonce + 1,
+            )
+        }
+    }
+
+    fun submitAppLockPin(pin: String) {
+        if (pin.length != 4 || !pin.all { it.isDigit() }) {
+            triggerAppLockError("Enter 4 digits")
+            return
+        }
+        val mode = _state.value.appLockMode ?: return
+        val storedHash = store.loadAppLockPinHash()
+        val inputHash = hashAppLockPin(pin)
+
+        when (mode) {
+            AppLockMode.UNLOCK -> {
+                if (storedHash == null || inputHash == storedHash) {
+                    backgroundedAtMs = 0L
+                    _state.update { it.copy(appLockMode = null, appLockError = "") }
+                } else {
+                    triggerAppLockError("Incorrect PIN. Try again.")
+                }
+            }
+            AppLockMode.SETUP_CREATE -> {
+                pendingLockPin = pin
+                _state.update { it.copy(appLockMode = AppLockMode.SETUP_CONFIRM, appLockError = "") }
+            }
+            AppLockMode.SETUP_CONFIRM -> {
+                if (pin == pendingLockPin) {
+                    store.saveAppLockPinHash(inputHash)
+                    store.saveAppLockEnabled(true)
+                    pendingLockPin = null
+                    _state.update {
+                        it.copy(
+                            appLockEnabled = true,
+                            appLockMode = null,
+                            appLockError = "",
+                        )
+                    }
+                    showToast("App lock turned on")
+                } else {
+                    pendingLockPin = null
+                    _state.update {
+                        it.copy(
+                            appLockMode = AppLockMode.SETUP_CREATE,
+                            appLockError = "PINs didn’t match. Try again.",
+                            appLockErrorNonce = it.appLockErrorNonce + 1,
+                        )
+                    }
+                }
+            }
+            AppLockMode.CHANGE_VERIFY -> {
+                if (storedHash != null && inputHash == storedHash) {
+                    _state.update { it.copy(appLockMode = AppLockMode.CHANGE_CREATE, appLockError = "") }
+                } else {
+                    triggerAppLockError("Incorrect PIN. Try again.")
+                }
+            }
+            AppLockMode.CHANGE_CREATE -> {
+                pendingLockPin = pin
+                _state.update { it.copy(appLockMode = AppLockMode.CHANGE_CONFIRM, appLockError = "") }
+            }
+            AppLockMode.CHANGE_CONFIRM -> {
+                if (pin == pendingLockPin) {
+                    store.saveAppLockPinHash(inputHash)
+                    pendingLockPin = null
+                    _state.update { it.copy(appLockMode = null, appLockError = "") }
+                    showToast("PIN changed")
+                } else {
+                    pendingLockPin = null
+                    _state.update {
+                        it.copy(
+                            appLockMode = AppLockMode.CHANGE_CREATE,
+                            appLockError = "PINs didn’t match. Try again.",
+                            appLockErrorNonce = it.appLockErrorNonce + 1,
+                        )
+                    }
+                }
+            }
+            AppLockMode.DISABLE_VERIFY -> {
+                if (storedHash == null || inputHash == storedHash) {
+                    store.saveAppLockEnabled(false)
+                    store.saveAppLockPinHash(null)
+                    pendingLockPin = null
+                    _state.update {
+                        it.copy(
+                            appLockEnabled = false,
+                            appLockMode = null,
+                            appLockError = "",
+                        )
+                    }
+                    showToast("App lock turned off")
+                } else {
+                    triggerAppLockError("Incorrect PIN. Try again.")
+                }
+            }
+        }
+    }
+
+    fun openAppLockTimeoutSheet() {
+        val options = listOf(0, 60, 300, 1800)
+        openActionSheet(
+            title = "Auto-lock",
+            actions = options.map { sec ->
+                SheetAction(
+                    label = appLockTimeoutLabel(sec) + if (sec == _state.value.appLockTimeoutSec) "  ✓" else "",
+                ) {
+                    store.saveAppLockTimeoutSec(sec)
+                    _state.update { it.copy(appLockTimeoutSec = sec) }
+                    showToast("Auto-lock: ${appLockTimeoutLabel(sec)}")
+                }
+            },
+        )
     }
 
     // ---- Onboarding & Accounts ----
@@ -487,7 +676,7 @@ class BunchViewModel(application: Application) : AndroidViewModel(application) {
         finishAuth(pending, showWelcomeToast = true)
     }
 
-    private fun finishAuth(account: AccountRecord, showWelcomeToast: Boolean) {
+    private fun finishAuth(account: AccountRecord, showWelcomeToast: Boolean, lockImmediately: Boolean = false) {
         store.setCurrentPhone(account.phone)
         val oldMe = _state.value.meName
         val updatedChats = _state.value.chats.map { c ->
@@ -517,6 +706,8 @@ class BunchViewModel(application: Application) : AndroidViewModel(application) {
                 profileOpen = false,
                 settingsPath = emptyList(),
                 newChatRoute = null,
+                appLockMode = if (lockImmediately) AppLockMode.UNLOCK else null,
+                appLockError = "",
             )
         }
         applySavedBookOps()
@@ -582,6 +773,9 @@ class BunchViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun performLogout() {
         store.setCurrentPhone(null)
+        store.saveAppLockEnabled(false)
+        store.saveAppLockPinHash(null)
+        pendingLockPin = null
         bookApplied = false
         _state.update {
             it.copy(
@@ -607,6 +801,9 @@ class BunchViewModel(application: Application) : AndroidViewModel(application) {
                 selectedChatRowId = null,
                 showMainMenu = false,
                 currentTab = MainTab.CHATS,
+                appLockEnabled = false,
+                appLockMode = null,
+                appLockError = "",
             )
         }
     }

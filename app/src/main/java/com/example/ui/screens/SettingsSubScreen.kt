@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.AppLockMode
 import com.example.ui.BunchUiState
 import com.example.ui.BunchViewModel
 import com.example.ui.components.BunchIcons
@@ -225,7 +227,7 @@ fun SettingsSubScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         val blockedCount = state.allPeople().count { state.isBlockedName(it) }
                         SettingsRow("Blocked accounts", blockedCount.toString()) { vm.openSettingsScreen("blocked") }
-                        SettingsRow("App lock") { vm.openSettingsScreen("applock") }
+                        SettingsRow("App lock", if (state.appLockEnabled) "On" else "Off") { vm.openSettingsScreen("applock") }
                     }
 
                     "chat" -> {
@@ -263,7 +265,74 @@ fun SettingsSubScreen(
                     }
 
                     "applock" -> {
-                        // Intentionally blank matching reference HTML
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(CircleShape)
+                                    .background(if (state.appLockEnabled) colors.hot.copy(alpha = 0.16f) else colors.fill),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = BunchIcons.LockFill,
+                                    contentDescription = "App lock",
+                                    tint = if (state.appLockEnabled) colors.hot else colors.soft,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = if (state.appLockEnabled) "App lock is on" else "App lock is off",
+                                color = colors.ink,
+                                fontFamily = BricolageGrotesque,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 19.sp,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = if (state.appLockEnabled) {
+                                    "Require your 4-digit PIN when opening Bunch."
+                                } else {
+                                    "Protect your chats with a 4-digit PIN."
+                                },
+                                color = colors.soft,
+                                fontFamily = HankenGrotesk,
+                                fontSize = 14.sp,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        SettingsRow(
+                            label = if (state.appLockEnabled) "Turn off app lock" else "Turn on app lock",
+                            value = if (state.appLockEnabled) "On" else "Off",
+                            onClick = {
+                                if (state.appLockEnabled) vm.startAppLockFlow(AppLockMode.DISABLE_VERIFY)
+                                else vm.startAppLockFlow(AppLockMode.SETUP_CREATE)
+                            },
+                        )
+                        if (state.appLockEnabled) {
+                            SettingsRow(
+                                label = "Change PIN",
+                                onClick = { vm.startAppLockFlow(AppLockMode.CHANGE_VERIFY) },
+                            )
+                            SettingsRow(
+                                label = "Auto-lock",
+                                value = vm.appLockTimeoutLabel(state.appLockTimeoutSec),
+                                onClick = { vm.openAppLockTimeoutSheet() },
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            SettingsRow(
+                                label = "Lock now",
+                                icon = BunchIcons.LockFill,
+                                onClick = { vm.lockAppNow() },
+                            )
+                        }
                     }
 
                     "help" -> {
