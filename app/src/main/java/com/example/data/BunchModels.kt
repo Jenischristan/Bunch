@@ -1,0 +1,250 @@
+package com.example.data
+
+import androidx.compose.runtime.Immutable
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+enum class MsgStatus { SENT, DELIVERED, READ }
+
+enum class MainTab { CHATS, GROUPS, SETTINGS, PROFILE, FAVOURITES }
+
+enum class PreviewMode { NORMAL, LOADING, ERROR, EMPTY }
+
+enum class ThemeMode(val label: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark"),
+}
+
+enum class FontScaleOpt(val label: String, val multiplier: Float) {
+    SMALL("Small", 0.88f),
+    MEDIUM("Medium", 1.0f),
+    LARGE("Large", 1.18f),
+}
+
+@Immutable
+data class FileAttachment(
+    val size: String,
+    val uriString: String? = null,
+)
+
+@Immutable
+data class ChatMessage(
+    val id: String = UUID.randomUUID().toString(),
+    val dateHeader: String? = null,
+    val isMe: Boolean = false,
+    val sender: String = "",
+    val text: String,
+    val time: String,
+    val status: MsgStatus? = null,
+    val quote: String? = null,
+    val forwarded: Boolean = false,
+    val pinned: Boolean = false,
+    val file: FileAttachment? = null,
+    val reactions: Map<String, Int> = emptyMap(),
+    val myReaction: String? = null,
+)
+
+@Immutable
+data class GroupMember(
+    val name: String,
+    val isAdmin: Boolean,
+)
+
+@Immutable
+data class ChatItem(
+    val id: String,
+    val name: String,
+    val originalName: String? = null,
+    val isGroup: Boolean = false,
+    val isSupport: Boolean = false,
+    val avatar: List<String> = emptyList(), // 1 item for single photo, >1 for collage, "support" for kitty icon
+    val lastMessage: String,
+    val lastTime: String,
+    val unreadCount: Int = 0,
+    val status: MsgStatus? = null,
+    val isFav: Boolean = false,
+    val isPinned: Boolean = false,
+    val isOnline: Boolean = false,
+    val isMuted: Boolean = false,
+    val isBlocked: Boolean = false,
+    val members: List<GroupMember> = emptyList(),
+    val flares: Map<String, String> = emptyMap(),
+    val history: List<ChatMessage>? = null,
+    val colorIndex: Int = 0,
+)
+
+@Immutable
+data class PersonInfo(
+    val bio: String = "",
+    val birthday: String = "",
+    val phone: String = "",
+)
+
+@Immutable
+data class DeviceEntry(
+    val name: String,
+    val subtitle: String,
+)
+
+@Immutable
+data class AccountRecord(
+    val phone: String,
+    val salt: String,
+    val first: String,
+    val last: String,
+    val name: String,
+    val uname: String,
+    val dob: String,
+    val bio: String,
+    val photoUri: String? = null,
+    val passwordHash: String,
+    val recoveryHash: String? = null,
+)
+
+@Immutable
+data class CountryCode(
+    val iso: String,
+    val name: String,
+    val dial: String,
+)
+
+@Immutable
+data class AppSettings(
+    val enterSends: Boolean = true,
+    val receipts: Boolean = true,
+    val fontSize: String = "Medium",
+    val defaultEmoji: String = "👍",
+    val themeMode: String = "System",
+    val appIcon: String = "Lagoon",
+    val uname: String = "",
+    val hasPass: Boolean = false,
+    val photoPrivacy: String = "My contacts",
+    val seenPrivacy: String = "My contacts",
+    val onlinePrivacy: String = "Everyone",
+    val aboutPrivacy: String = "Everyone",
+    val linksPrivacy: String = "My contacts",
+    val groupsPrivacy: String = "Everyone",
+    val autoDownload: String = "Wi-Fi only",
+    val notifications: Boolean = true,
+    val backupLabel: String = "Never",
+) {
+    val fontScale: Float
+        get() = when (fontSize) {
+            "Small" -> 0.88f
+            "Large" -> 1.18f
+            else -> 1.0f
+        }
+}
+
+@Immutable
+data class SheetAction(
+    val label: String,
+    val isDanger: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+@Immutable
+data class FormFieldSpec(
+    val key: String,
+    val placeholder: String,
+    val initialValue: String = "",
+    val isPassword: Boolean = false,
+    val isMultiline: Boolean = false,
+    val isPhone: Boolean = false,
+    val maxLength: Int = 60,
+)
+
+sealed interface DialogState {
+    data class ActionSheet(
+        val title: String,
+        val actions: List<SheetAction>,
+    ) : DialogState
+
+    data class FormSheet(
+        val title: String,
+        val fields: List<FormFieldSpec>,
+        val submitLabel: String,
+        val onSubmit: (List<String>) -> String?, // returns error toast or null on success
+    ) : DialogState
+}
+
+enum class OnboardingStep(val dot: Int) {
+    WELCOME(0),
+    PHONE(1),
+    LOGIN(2),
+    FORGOT(2),
+    ACCOUNT(2),
+    PROFILE(3),
+    CODE(3),
+}
+
+object BunchFormatting {
+    fun px(pathOrUri: String): String = when {
+        pathOrUri.isBlank() -> ""
+        pathOrUri.startsWith("http") ||
+            pathOrUri.startsWith("content:") ||
+            pathOrUri.startsWith("file:") ||
+            pathOrUri.startsWith("data:") ||
+            pathOrUri == "support" -> pathOrUri
+        else -> "https://cdn.pixabay.com/photo/$pathOrUri.jpg"
+    }
+
+    fun formatTime12(raw: String): String {
+        val match = Regex("^(\\d{1,2}):(\\d\\d)$").matchEntire(raw.trim()) ?: return raw
+        val h = match.groupValues[1].toIntOrNull() ?: return raw
+        val m = match.groupValues[2]
+        val h12 = if (h % 12 == 0) 12 else h % 12
+        val suffix = if (h < 12) "AM" else "PM"
+        return "$h12:$m $suffix"
+    }
+
+    fun currentTime24(): String {
+        return SimpleDateFormat("HH:mm", Locale.US).format(Date())
+    }
+
+    fun sanitizeName(input: String): String {
+        return input.replace(Regex("[<>&\"'`]"), "").trim()
+    }
+
+    fun formatUsername(name: String, overrideUname: String?): String {
+        val raw = (overrideUname?.takeIf { it.isNotBlank() } ?: name)
+            .lowercase(Locale.US)
+            .replace(Regex("[^a-z0-9_]"), "")
+        return "@$raw"
+    }
+
+    fun formatRecoveryCode(code: String): String {
+        val clean = code.uppercase(Locale.US).replace(Regex("[^A-Z0-9]"), "")
+        return if (clean.length >= 10) "${clean.substring(0, 5)}-${clean.substring(5, 10)}" else clean
+    }
+
+    fun formatBirthdayLong(isoDate: String): String {
+        return try {
+            val inFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val outFmt = SimpleDateFormat("d MMMM yyyy", Locale.UK)
+            val date = inFmt.parse(isoDate) ?: return isoDate
+            outFmt.format(date)
+        } catch (_: Exception) {
+            isoDate
+        }
+    }
+
+    fun fileSizeLabel(bytes: Long): String {
+        return if (bytes < 1048576L) {
+            "${maxOf(1L, Math.round(bytes / 1024.0))} KB"
+        } else {
+            String.format(Locale.US, "%.1f MB", bytes / 1048576.0)
+        }
+    }
+
+    fun fileExtension(name: String): String {
+        return if (name.contains('.')) name.substringAfterLast('.').uppercase(Locale.US) else ""
+    }
+
+    fun cleanUrlDisplay(url: String): String {
+        return url.replaceFirst(Regex("^https?://(www\\.)?"), "")
+    }
+}
