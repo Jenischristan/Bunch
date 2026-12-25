@@ -182,7 +182,7 @@ fun AppLockScreen(
                 modifier = Modifier
                     .size(72.dp)
                     .clip(CircleShape)
-                    .background(LagoonTop),
+                    .background(colors.top),
                 contentAlignment = Alignment.Center,
             ) {
                 if (mode == AppLockMode.UNLOCK) {
@@ -190,13 +190,13 @@ fun AppLockScreen(
                         modifier = Modifier.fillMaxSize(),
                         animateWhiskers = true,
                         showEyesAndFx = true,
-                        backgroundColor = LagoonTop,
+                        backgroundColor = colors.top,
                     )
                 } else {
                     Icon(
                         imageVector = BunchIcons.LockFill,
                         contentDescription = "App lock",
-                        tint = Color(0xFF6FDCEF),
+                        tint = colors.catFur,
                         modifier = Modifier.size(32.dp),
                     )
                 }

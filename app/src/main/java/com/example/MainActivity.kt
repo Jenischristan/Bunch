@@ -107,7 +107,10 @@ class MainActivity : ComponentActivity() {
                 controller.isAppearanceLightNavigationBars = !isDark
             }
 
-            BunchLagoonTheme(darkTheme = isDark) {
+            BunchLagoonTheme(
+                darkTheme = isDark,
+                colorSchemeName = state.settings.colorScheme,
+            ) {
                 BunchAppRoot(
                     state = state,
                     vm = vm,

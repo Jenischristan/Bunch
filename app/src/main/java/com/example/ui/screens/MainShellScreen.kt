@@ -261,8 +261,8 @@ fun MainShellScreen(
                         ) {
                             BunchLogoWordmark(
                                 modifier = Modifier
-                                    .height(34.dp)
-                                    .width(170.dp),
+                                    .height(40.dp)
+                                    .width(195.dp),
                             )
                             Spacer(modifier = Modifier.weight(1f))
                             IconButton(
@@ -664,7 +664,7 @@ private fun ChatRowItem(
                             .height(22.dp)
                             .widthIn(min = 22.dp)
                             .clip(RoundedCornerShape(7.dp))
-                            .background(if (colors.isDark) Color(0xFF00667D) else colors.hot)
+                            .background(colors.tabActive)
                             .padding(horizontal = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {

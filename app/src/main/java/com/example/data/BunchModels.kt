@@ -28,7 +28,49 @@ enum class FontScaleOpt(val label: String, val multiplier: Float) {
 data class FileAttachment(
     val size: String,
     val uriString: String? = null,
+    val fileName: String = "",
+    val mimeType: String = "",
+    val isImage: Boolean = false,
+    val isVideo: Boolean = false,
 )
+
+@Immutable
+data class PollOption(
+    val id: String = UUID.randomUUID().toString(),
+    val text: String,
+    val voters: List<String> = emptyList(),
+)
+
+@Immutable
+data class PollData(
+    val question: String,
+    val options: List<PollOption>,
+    val showVoters: Boolean = true,
+    val allowRevote: Boolean = true,
+    val allowMultiple: Boolean = false,
+)
+
+@Immutable
+data class SharedContactData(
+    val name: String,
+    val username: String,
+    val avatarRef: String? = null,
+    val colorIndex: Int = 0,
+)
+
+@Immutable
+data class RecentFileEntry(
+    val name: String,
+    val size: String,
+    val uriString: String,
+    val mimeType: String,
+    val timestampMs: Long = System.currentTimeMillis(),
+) {
+    val isImage: Boolean get() = mimeType.startsWith("image/") ||
+        listOf(".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic").any { name.lowercase().endsWith(it) }
+    val isVideo: Boolean get() = mimeType.startsWith("video/") ||
+        listOf(".mp4", ".mov", ".mkv", ".webm", ".avi").any { name.lowercase().endsWith(it) }
+}
 
 @Immutable
 data class ChatMessage(
@@ -43,6 +85,8 @@ data class ChatMessage(
     val forwarded: Boolean = false,
     val pinned: Boolean = false,
     val file: FileAttachment? = null,
+    val poll: PollData? = null,
+    val sharedContact: SharedContactData? = null,
     val reactions: Map<String, Int> = emptyMap(),
     val myReaction: String? = null,
 )
@@ -118,6 +162,8 @@ data class AppSettings(
     val fontSize: String = "Medium",
     val defaultEmoji: String = "👍",
     val themeMode: String = "System",
+    val colorScheme: String = "Lagoon",
+    val doodleStyle: String = "Classic Cats",
     val appIcon: String = "Lagoon",
     val uname: String = "",
     val hasPass: Boolean = false,

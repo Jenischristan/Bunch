@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -48,6 +49,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Poll
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -72,7 +79,9 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -84,12 +93,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.BunchFormatting
 import com.example.data.ChatItem
 import com.example.data.ChatMessage
 import com.example.data.MsgStatus
+import com.example.data.PollData
+import com.example.data.SharedContactData
 import com.example.ui.BunchUiState
 import com.example.ui.BunchViewModel
 import com.example.ui.components.AvatarPhoto
@@ -100,10 +116,7 @@ import com.example.ui.components.ChatDoodleBackground
 import com.example.ui.theme.AvatarLightBg0
 import com.example.ui.theme.BunchTheme
 import com.example.ui.theme.HankenGrotesk
-import com.example.ui.theme.LagoonBlue
 import com.example.ui.theme.LagoonChatDanger
-import com.example.ui.theme.LagoonDarkAccent
-import com.example.ui.theme.LagoonIndigo
 import com.example.ui.theme.LightSearchBg
 import com.example.ui.theme.LightSearchPlaceholder
 import com.example.ui.theme.senderColor
@@ -125,11 +138,29 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     var composerText by remember(chat.id) { mutableStateOf("") }
     var highlightedMsgIdx by remember { mutableStateOf<Int?>(null) }
+    var attachMenuOpen by remember { mutableStateOf(false) }
+    var activeAttachSheet by remember { mutableStateOf<ChatAttachSheet?>(null) }
+    var previewImage by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         uris.forEach { vm.attachFileUri(it) }
+        if (uris.isNotEmpty()) activeAttachSheet = null
+    }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia()
+    ) { uris ->
+        uris.forEach { vm.attachFileUri(it) }
+        if (uris.isNotEmpty()) activeAttachSheet = null
+    }
+
+    val galleryRawLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia()
+    ) { uris ->
+        uris.forEach { vm.attachFileUri(it) }
+        if (uris.isNotEmpty()) activeAttachSheet = null
     }
 
     // Scroll to bottom when opening chat or sending a new message
@@ -141,6 +172,9 @@ fun ChatScreen(
 
     BackHandler {
         when {
+            previewImage != null -> previewImage = null
+            activeAttachSheet != null -> activeAttachSheet = null
+            attachMenuOpen -> attachMenuOpen = false
             state.selectedMessageIndex != null -> vm.selectMessage(null)
             state.chatSearchOpen -> vm.toggleChatSearch()
             else -> vm.closeChat()
@@ -194,8 +228,11 @@ fun ChatScreen(
                 .background(endColor),
         )
 
-        // Repeating cat doodle wallpaper masked at 0.11 opacity
-        ChatDoodleBackground(tint = colors.ink)
+        // Repeating themed doodle wallpaper masked at 0.11 opacity
+        ChatDoodleBackground(
+            tint = colors.ink,
+            styleLabel = state.settings.doodleStyle,
+        )
 
         Column(
             modifier = Modifier
@@ -283,7 +320,7 @@ fun ChatScreen(
                             name = chat.name,
                             size = 40.dp,
                             colorIndex = chat.colorIndex,
-                            forceColors = AvatarLightBg0 to LagoonIndigo,
+                            forceColors = AvatarLightBg0 to colors.tabActive,
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -503,20 +540,28 @@ fun ChatScreen(
                                     vm.selectMessage(null)
                                 },
                                 onFileClick = {
-                                    val uriStr = msg.file?.uriString
+                                    val file = msg.file
+                                    val uriStr = file?.uriString
                                     if (uriStr.isNullOrBlank()) {
                                         vm.showToast("This is a sample file")
+                                    } else if (file.isImage) {
+                                        previewImage = uriStr to msg.text
                                     } else {
                                         try {
                                             val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply {
+                                                if (!file.mimeType.isNullOrBlank() && file.mimeType != "*/*") {
+                                                    setDataAndType(Uri.parse(uriStr), file.mimeType)
+                                                }
                                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                             }
                                             context.startActivity(viewIntent)
                                         } catch (_: Exception) {
-                                            vm.showToast("This is a sample file")
+                                            vm.showToast("No app found to open this file")
                                         }
                                     }
                                 },
+                                onVotePoll = { optionId -> vm.votePoll(originalIdx, optionId) },
+                                onOpenSharedContact = { name -> vm.startChatWithPerson(name) },
                             )
                         }
                     }
@@ -637,13 +682,16 @@ fun ChatScreen(
                             )
                         }
                         IconButton(
-                            onClick = { filePicker.launch(arrayOf("*/*")) },
+                            onClick = {
+                                if (selIdx != null) vm.selectMessage(null)
+                                attachMenuOpen = !attachMenuOpen
+                            },
                             modifier = Modifier.testTag("chat_attach_button"),
                         ) {
                             Icon(
                                 imageVector = BunchIcons.AttachmentLine,
-                                contentDescription = "Attach a file",
-                                tint = colors.soft,
+                                contentDescription = "Attach",
+                                tint = if (attachMenuOpen) colors.hot else colors.soft,
                                 modifier = Modifier.size(22.dp),
                             )
                         }
@@ -657,7 +705,7 @@ fun ChatScreen(
                             .size(48.dp)
                             .scale(sendScale)
                             .clip(CircleShape)
-                            .background(LagoonBlue)
+                            .background(colors.fab)
                             .clickable(
                                 interactionSource = sendInteraction,
                                 indication = null,
@@ -680,6 +728,105 @@ fun ChatScreen(
                     }
                 }
             }
+        }
+
+        // Dismiss scrim for paperclip menu
+        if (attachMenuOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { attachMenuOpen = false },
+            )
+        }
+
+        // Floating attachment menu above paperclip button
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(end = 68.dp, bottom = 72.dp),
+            contentAlignment = Alignment.BottomEnd,
+        ) {
+            AttachMenuPopup(
+                visible = attachMenuOpen,
+                onDismiss = { attachMenuOpen = false },
+                onPickImage = { activeAttachSheet = ChatAttachSheet.IMAGE },
+                onPickFiles = { activeAttachSheet = ChatAttachSheet.FILES },
+                onCreatePoll = { activeAttachSheet = ChatAttachSheet.POLL },
+                onShareContact = { activeAttachSheet = ChatAttachSheet.CONTACT },
+            )
+        }
+
+        // Attachment modal sheets
+        when (activeAttachSheet) {
+            ChatAttachSheet.IMAGE -> {
+                val knownImages = remember(state.recentFiles) {
+                    state.recentFiles.filter { it.isImage }
+                }
+                InAppImagePickerSheet(
+                    knownImages = knownImages,
+                    onBrowseDevicePhotos = {
+                        imagePickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onSendSelected = { chosen -> chosen.forEach { vm.attachRecentFile(it) } },
+                    onDismiss = { activeAttachSheet = null },
+                )
+            }
+            ChatAttachSheet.FILES -> {
+                FilesPickerSheet(
+                    recentFiles = state.recentFiles,
+                    onBrowseInternalStorage = { filePicker.launch(arrayOf("*/*")) },
+                    onBrowseGalleryUncompressed = {
+                        galleryRawLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                        )
+                    },
+                    onSelectRecent = { entry -> vm.attachRecentFile(entry) },
+                    onDismiss = { activeAttachSheet = null },
+                )
+            }
+            ChatAttachSheet.POLL -> {
+                CreatePollSheet(
+                    onSendPoll = { poll -> vm.sendPoll(poll) },
+                    onDismiss = { activeAttachSheet = null },
+                )
+            }
+            ChatAttachSheet.CONTACT -> {
+                ShareBunchContactSheet(
+                    state = state,
+                    onSelectContact = { contact -> vm.sendSharedContact(contact) },
+                    onDismiss = { activeAttachSheet = null },
+                )
+            }
+            null -> {}
+        }
+
+        // Fullscreen zoomable image preview
+        previewImage?.let { (uriStr, title) ->
+            ImageLightboxOverlay(
+                uriString = uriStr,
+                title = title,
+                onOpenExternal = {
+                    try {
+                        val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply {
+                            setDataAndType(Uri.parse(uriStr), "image/*")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(viewIntent)
+                    } catch (_: Exception) {
+                        vm.showToast("No app found to open this image")
+                    }
+                },
+                onDismiss = { previewImage = null },
+            )
         }
     }
 }
@@ -707,8 +854,12 @@ private fun ChatMessageRow(
     onReply: () -> Unit,
     onCopy: () -> Unit,
     onFileClick: () -> Unit,
+    onVotePoll: (String) -> Unit,
+    onOpenSharedContact: (String) -> Unit,
 ) {
     val colors = BunchTheme.colors
+    val context = LocalContext.current
+    val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val slideOffset = remember(message.id) { Animatable(if (animateEntrance) 16f else 0f) }
     val alphaAnim = remember(message.id) { Animatable(if (animateEntrance) 0.3f else 1f) }
@@ -745,50 +896,63 @@ private fun ChatMessageRow(
             }
         }
 
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(if (isSelected) colors.hot.copy(alpha = 0.25f) else Color.Transparent)
+                .background(if (isSelected) colors.hot.copy(alpha = 0.22f) else Color.Transparent)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .graphicsLayer {
                     translationY = slideOffset.value.dp.toPx()
                     alpha = alphaAnim.value
                 },
-            horizontalAlignment = if (message.isMe) Alignment.End else Alignment.Start,
         ) {
-            // Floating reaction picker when selected above bubble (or below if first)
-            if (showPicker && !isFirstVisible) {
-                ReactionPickerPill(
-                    defaultEmoji = defaultEmoji,
-                    onReact = onReact,
-                    onReply = onReply,
-                    onCopy = onCopy,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-            }
-
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.widthIn(max = if (chat.isGroup) 350.dp else 320.dp),
-            ) {
-                if (chat.isGroup && !message.isMe) {
-                    AvatarPhoto(
-                        photoRef = senderPic,
-                        name = message.sender,
-                        size = 30.dp,
-                        colorIndex = 0,
+            // Floating reaction picker rendered in a Popup so surrounding bubbles NEVER shift
+            if (showPicker) {
+                val popupOffsetY = remember(isFirstVisible, density) {
+                    with(density) { (if (isFirstVisible) 52.dp else (-54).dp).roundToPx() }
+                }
+                Popup(
+                    alignment = if (message.isMe) Alignment.TopEnd else Alignment.TopStart,
+                    offset = IntOffset(0, popupOffsetY),
+                    onDismissRequest = onTapBubble,
+                    properties = PopupProperties(focusable = false, clippingEnabled = false),
+                ) {
+                    ReactionPickerPill(
+                        defaultEmoji = defaultEmoji,
+                        onReact = onReact,
+                        onReply = onReply,
+                        onCopy = onCopy,
                     )
                 }
+            }
 
-                // Message bubble
-                val bubbleShape = if (message.isMe) {
-                    RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp)
-                } else {
-                    RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 16.dp)
-                }
-                val bubbleBg = if (message.isMe) LagoonDarkAccent else colors.chip
-                val bubbleFg = if (message.isMe) Color.White else colors.ink
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = if (message.isMe) Alignment.End else Alignment.Start,
+            ) {
+
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.widthIn(max = if (chat.isGroup) 350.dp else 320.dp),
+                ) {
+                    if (chat.isGroup && !message.isMe) {
+                        AvatarPhoto(
+                            photoRef = senderPic,
+                            name = message.sender,
+                            size = 30.dp,
+                            colorIndex = kotlin.math.abs(message.sender.hashCode()) % 6,
+                        )
+                    }
+
+                    // Message bubble
+                    val bubbleShape = if (message.isMe) {
+                        RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp)
+                    } else {
+                        RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 16.dp)
+                    }
+                    val bubbleBg = if (message.isMe) colors.bubbleMe else colors.chip
+                    val bubbleFg = if (message.isMe) Color.White else colors.ink
 
                 Column(
                     modifier = Modifier
@@ -841,48 +1005,174 @@ private fun ChatMessageRow(
                             )
                         }
                     }
-                    if (message.file != null) {
-                        val ext = BunchFormatting.fileExtension(message.text)
-                        Row(
-                            modifier = Modifier
-                                .widthIn(min = 200.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0x33888888))
-                                .clickable { onFileClick() }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                imageVector = BunchIcons.FileFill,
-                                contentDescription = "File",
-                                tint = bubbleFg,
-                                modifier = Modifier.size(32.dp),
+                    when {
+                        message.poll != null -> {
+                            PollBubbleContent(
+                                poll = message.poll,
+                                meName = meName,
+                                bubbleFg = bubbleFg,
+                                isMe = message.isMe,
+                                onVote = onVotePoll,
                             )
-                            Column {
-                                Text(
-                                    text = highlightQuery(message.text, searchQuery),
-                                    color = bubbleFg,
-                                    fontFamily = HankenGrotesk,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.4.sp,
-                                )
-                                Text(
-                                    text = "$ext file, ${message.file.size}",
-                                    color = bubbleFg.copy(alpha = 0.75f),
-                                    fontFamily = HankenGrotesk,
-                                    fontSize = 12.sp,
-                                )
+                        }
+                        message.sharedContact != null -> {
+                            SharedContactBubbleContent(
+                                contact = message.sharedContact,
+                                bubbleFg = bubbleFg,
+                                isMe = message.isMe,
+                                onClick = { onOpenSharedContact(message.sharedContact.name) },
+                            )
+                        }
+                        message.file != null -> {
+                            val file = message.file
+                            val ext = BunchFormatting.fileExtension(message.text)
+                            when {
+                                file.isImage && !file.uriString.isNullOrBlank() -> {
+                                    Column(
+                                        modifier = Modifier
+                                            .widthIn(min = 180.dp, max = 250.dp)
+                                            .clickable { onFileClick() },
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 140.dp, max = 250.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(Color(0x22000000)),
+                                        ) {
+                                            AsyncImage(
+                                                model = remember(file.uriString) {
+                                                    ImageRequest.Builder(context)
+                                                        .data(file.uriString)
+                                                        .size(640, 640)
+                                                        .build()
+                                                },
+                                                contentDescription = message.text,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 140.dp, max = 250.dp),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .padding(6.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(Color.Black.copy(alpha = 0.55f))
+                                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                            ) {
+                                                Text(
+                                                    text = file.size,
+                                                    color = Color.White,
+                                                    fontFamily = HankenGrotesk,
+                                                    fontSize = 11.sp,
+                                                )
+                                            }
+                                        }
+                                        if (message.text.isNotBlank() && message.text != "attachment") {
+                                            Text(
+                                                text = highlightQuery(message.text, searchQuery),
+                                                color = bubbleFg.copy(alpha = 0.9f),
+                                                fontFamily = HankenGrotesk,
+                                                fontSize = 13.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                                file.isVideo -> {
+                                    Row(
+                                        modifier = Modifier
+                                            .widthIn(min = 210.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color(0x33888888))
+                                            .clickable { onFileClick() }
+                                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(Color.Black.copy(alpha = 0.25f)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PlayCircle,
+                                                contentDescription = "Play video",
+                                                tint = bubbleFg,
+                                                modifier = Modifier.size(28.dp),
+                                            )
+                                        }
+                                        Column {
+                                            Text(
+                                                text = highlightQuery(message.text, searchQuery),
+                                                color = bubbleFg,
+                                                fontFamily = HankenGrotesk,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 14.4.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = "Video · $ext · ${file.size}",
+                                                color = bubbleFg.copy(alpha = 0.78f),
+                                                fontFamily = HankenGrotesk,
+                                                fontSize = 12.sp,
+                                            )
+                                        }
+                                    }
+                                }
+                                else -> {
+                                    Row(
+                                        modifier = Modifier
+                                            .widthIn(min = 200.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0x33888888))
+                                            .clickable { onFileClick() }
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = BunchIcons.FileFill,
+                                            contentDescription = "File",
+                                            tint = bubbleFg,
+                                            modifier = Modifier.size(32.dp),
+                                        )
+                                        Column {
+                                            Text(
+                                                text = highlightQuery(message.text, searchQuery),
+                                                color = bubbleFg,
+                                                fontFamily = HankenGrotesk,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 14.4.sp,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = "$ext file, ${file.size}",
+                                                color = bubbleFg.copy(alpha = 0.75f),
+                                                fontFamily = HankenGrotesk,
+                                                fontSize = 12.sp,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
-                    } else {
-                        Text(
-                            text = highlightQuery(message.text, searchQuery),
-                            color = bubbleFg,
-                            fontFamily = HankenGrotesk,
-                            fontSize = (16f * fontScale).sp,
-                            lineHeight = (22f * fontScale).sp,
-                        )
+                        else -> {
+                            Text(
+                                text = highlightQuery(message.text, searchQuery),
+                                color = bubbleFg,
+                                fontFamily = HankenGrotesk,
+                                fontSize = (16f * fontScale).sp,
+                                lineHeight = (22f * fontScale).sp,
+                            )
+                        }
                     }
                     Row(
                         modifier = Modifier
@@ -925,45 +1215,223 @@ private fun ChatMessageRow(
                         )
                     }
                 }
-            }
+                }
 
-            if (showPicker && isFirstVisible) {
-                Spacer(modifier = Modifier.height(4.dp))
-                ReactionPickerPill(
-                    defaultEmoji = defaultEmoji,
-                    onReact = onReact,
-                    onReply = onReply,
-                    onCopy = onCopy,
-                )
-            }
-
-            if (message.reactions.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .padding(top = 2.dp, start = if (chat.isGroup && !message.isMe) 34.dp else 8.dp, end = if (chat.isGroup && message.isMe) 34.dp else 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    message.reactions.forEach { (emoji, count) ->
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 24.dp)
-                                .clip(CircleShape)
-                                .background(colors.chip)
-                                .clickable { onReact(emoji) }
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "$emoji $count",
-                                color = colors.ink,
-                                fontFamily = HankenGrotesk,
-                                fontSize = 11.5.sp,
-                            )
+                if (message.reactions.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .padding(top = 2.dp, start = if (chat.isGroup && !message.isMe) 34.dp else 8.dp, end = if (chat.isGroup && message.isMe) 34.dp else 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        message.reactions.forEach { (emoji, count) ->
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 24.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.chip)
+                                    .clickable { onReact(emoji) }
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "$emoji $count",
+                                    color = colors.ink,
+                                    fontFamily = HankenGrotesk,
+                                    fontSize = 11.5.sp,
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PollBubbleContent(
+    poll: PollData,
+    meName: String,
+    bubbleFg: Color,
+    isMe: Boolean,
+    onVote: (String) -> Unit,
+) {
+    val colors = BunchTheme.colors
+    val totalVotes = remember(poll) { poll.options.sumOf { it.voters.size } }
+    val trackBg = if (isMe) Color.White.copy(alpha = 0.2f) else colors.fill
+    val fillBg = if (isMe) Color.White.copy(alpha = 0.36f) else colors.hot.copy(alpha = 0.24f)
+
+    Column(
+        modifier = Modifier
+            .widthIn(min = 230.dp, max = 270.dp)
+            .padding(vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Poll,
+                contentDescription = "Poll",
+                tint = bubbleFg.copy(alpha = 0.85f),
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = poll.question,
+                color = bubbleFg,
+                fontFamily = HankenGrotesk,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.2.sp,
+                lineHeight = 20.sp,
+            )
+        }
+
+        val hint = buildList {
+            add(if (poll.allowMultiple) "Multiple answers" else "Single choice")
+            if (!poll.allowRevote) add("No revoting")
+            if (poll.showVoters) add("Public votes")
+        }.joinToString(" · ")
+        Text(
+            text = hint,
+            color = bubbleFg.copy(alpha = 0.68f),
+            fontFamily = HankenGrotesk,
+            fontSize = 11.5.sp,
+        )
+
+        poll.options.forEach { opt ->
+            val votedByMe = meName in opt.voters
+            val pct = if (totalVotes == 0) 0f else opt.voters.size.toFloat() / totalVotes.toFloat()
+            val animPct by animateFloatAsState(
+                targetValue = pct,
+                animationSpec = tween(260),
+                label = "poll_bar",
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 42.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(trackBg)
+                        .clickable { onVote(opt.id) },
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .graphicsLayer {
+                                scaleX = animPct
+                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                            }
+                            .background(fillBg),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (votedByMe) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                            contentDescription = null,
+                            tint = bubbleFg.copy(alpha = if (votedByMe) 1f else 0.7f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = opt.text,
+                            color = bubbleFg,
+                            fontFamily = HankenGrotesk,
+                            fontWeight = if (votedByMe) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 14.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = if (totalVotes > 0) "${(pct * 100).toInt()}%" else "${opt.voters.size}",
+                            color = bubbleFg.copy(alpha = 0.85f),
+                            fontFamily = HankenGrotesk,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+                if (poll.showVoters && opt.voters.isNotEmpty()) {
+                    Text(
+                        text = opt.voters.joinToString(", "),
+                        color = bubbleFg.copy(alpha = 0.72f),
+                        fontFamily = HankenGrotesk,
+                        fontSize = 11.2.sp,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = "$totalVotes vote${if (totalVotes == 1) "" else "s"}",
+            color = bubbleFg.copy(alpha = 0.72f),
+            fontFamily = HankenGrotesk,
+            fontSize = 11.5.sp,
+        )
+    }
+}
+
+@Composable
+private fun SharedContactBubbleContent(
+    contact: SharedContactData,
+    bubbleFg: Color,
+    isMe: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = BunchTheme.colors
+    Row(
+        modifier = Modifier
+            .widthIn(min = 215.dp, max = 260.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (isMe) Color.White.copy(alpha = 0.16f) else colors.fill)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        AvatarPhoto(
+            photoRef = contact.avatarRef,
+            name = contact.name,
+            size = 44.dp,
+            colorIndex = contact.colorIndex,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = contact.name,
+                color = bubbleFg,
+                fontFamily = HankenGrotesk,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = contact.username,
+                color = bubbleFg.copy(alpha = 0.78f),
+                fontFamily = HankenGrotesk,
+                fontSize = 12.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "Tap to message",
+                color = bubbleFg.copy(alpha = 0.9f),
+                fontFamily = HankenGrotesk,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 11.5.sp,
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = "Open contact",
+            tint = bubbleFg.copy(alpha = 0.8f),
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
@@ -986,9 +1454,9 @@ private fun ReactionPickerPill(
         enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.92f, animationSpec = tween(200)),
     ) {
         Surface(
-            color = colors.chip,
+            color = colors.surface,
             shape = CircleShape,
-            shadowElevation = 0.dp,
+            shadowElevation = 6.dp,
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),

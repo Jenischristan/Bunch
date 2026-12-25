@@ -97,13 +97,16 @@ import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.example.R
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import com.example.data.BunchFormatting
 import com.example.data.DialogState
 import com.example.data.MainTab
 import com.example.ui.theme.BunchTheme
+import com.example.ui.theme.ChatDoodleStyle
 import com.example.ui.theme.HankenGrotesk
-import com.example.ui.theme.LagoonMint
-import com.example.ui.theme.LagoonTop
 import com.example.ui.theme.avatarColorsFor
 import kotlin.math.hypot
 import kotlin.math.max
@@ -118,7 +121,12 @@ fun BunchKittyMascot(
     animateWhiskers: Boolean = true,
     showEyesAndFx: Boolean = true,
     backgroundColor: Color? = null,
+    furColor: Color? = null,
+    inkColor: Color? = null,
 ) {
+    val themeColors = BunchTheme.colors
+    val activeFur = furColor ?: themeColors.catFur
+    val activeInk = inkColor ?: themeColors.catInk
     val whiskerAngle by if (animateWhiskers) {
         rememberInfiniteTransition(label = "whiskers").animateFloat(
             initialValue = 0f,
@@ -196,21 +204,21 @@ fun BunchKittyMascot(
             translate(left = dx, top = dy)
             scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
         }) {
-            drawPath(paths[0], color = LagoonMint)
+            drawPath(paths[0], color = activeFur)
             drawPath(paths[1], color = Color.White)
             withTransform({
                 rotate(degrees = whiskerAngle, pivot = Offset(70f, 68f))
             }) {
                 drawPath(
                     paths[2],
-                    color = LagoonMint,
+                    color = activeFur,
                     style = Stroke(width = 7f, cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
             }
             if (showEyesAndFx) {
                 drawPath(
                     paths[3],
-                    color = Color(0xFF00343F),
+                    color = activeInk,
                     style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
             }
@@ -219,23 +227,33 @@ fun BunchKittyMascot(
 }
 
 /**
- * Exact full-color Bunch Lagoon header logo PNG (mint kitty + white wordmark) from the HTML reference.
+ * Dynamic Bunch header logo combining the color-scheme kitty mascot + white wordmark.
  */
 @Composable
 fun BunchLogoWordmark(
     modifier: Modifier = Modifier,
 ) {
-    Image(
-        painter = painterResource(id = R.drawable.bunch_wordmark),
-        contentDescription = "Bunch",
-        contentScale = ContentScale.Fit,
+    Row(
         modifier = modifier,
-    )
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        BunchKittyMascot(
+            modifier = Modifier
+                .height(38.dp)
+                .width(46.dp),
+            animateWhiskers = false,
+            showEyesAndFx = true,
+        )
+        BunchWordmarkText(
+            modifier = Modifier.height(26.5.dp),
+            tint = Color.White,
+        )
+    }
 }
 
 /**
- * Cropped "Bunch" text-only wordmark (357x102, x=154..511) tinted for the splash screen,
- * matching the HTML SVG alpha mask.
+ * Cropped "Bunch" text-only wordmark tinted for headers and splash screen.
  */
 @Composable
 fun BunchWordmarkText(
@@ -251,101 +269,255 @@ fun BunchWordmarkText(
     )
 }
 
-/**
- * Exact repeating doodle wallpaper from `.chat::before` masked at 0.11 opacity in ink color.
- */
-@Composable
-fun ChatDoodleBackground(
-    tint: Color,
-    modifier: Modifier = Modifier,
-) {
-    val tilePaths = remember {
-        data class DoodleItem(val tx: Float, val ty: Float, val rot: Float, val s: Float, val path: Path)
-        val catA = PathParser().parsePathString("M-18-4V-22l11 8q7-3 14 0l11-8v18c0 24-36 24-36 0zM-8-3v3M8-3v3M-3 6l3 3 3-3M-16 4l-9-1M-15 10l-9 3M16 4l9-1M15 10l9 3").toPath()
-        val paw = PathParser().parsePathString("M-8 8c-6-16 22-16 16 0q-8 9-16 0zM-12-4v1M-5-11v1M5-11v1M12-4v1").toPath()
-        val loaf = PathParser().parsePathString("M-22 8c-4-26 40-34 46-4 4 20-30 26-44 8M-22 8l-2-16 9 6 9-6 1 15c-1 10-16 10-17 1M-18 6q2 2 4 0M-11 6q2 2 4 0M24 4c2 18-20 20-34 16").toPath()
-        val sitCat = PathParser().parsePathString("M-12-8v-16l7 6h10l7-6v16c0 14-24 14-24 0zM-9 2c-14 12-14 22-6 23h30c8-1 6-12-9-23M-5-10v2M5-10v2M-4 25v-8M4 25v-8M15 24c14 2 13-18 5-15").toPath()
-        val happyCat = PathParser().parsePathString("M-18-4V-22l11 8q7-3 14 0l11-8v18c0 24-36 24-36 0zM-11-2q3-4 6 0M5-2q3-4 6 0M-6 7q3 4 6 0q3 4 6 0").toPath()
-        val fish = PathParser().parsePathString("M-14 0q14-16 28 0-14 16-28 0l-9-9V9zM8-2v1").toPath()
-        val tallCat = PathParser().parsePathString("M-7-10l-3-14 8 7h4l8-7-3 14q3 5-1 10c14 10 14 25 2 25H-8c-12 0-12-15 2-25q-4-5-1-10M8 25c18 4 21-13 11-15").toPath()
-        val yarn = PathParser().parsePathString("M0-14a14 14 0 1 0 .1 0M-11-9Q6-7 13 6M-14 0q12 0 18 14M-4-13q14 6 18 14M0 14q10 10 22 2").toPath()
-        val peekCat = PathParser().parsePathString("M-22 18c0-20 8-24 16-22l-1-14 8 8h8l8-8-1 16c10 6 8 20-2 20zM0-1h4M11-1h4M6 5l2 2 2-2M-2 18q4-6 8 0q4-6 8 0").toPath()
-        val heart = PathParser().parsePathString("M0 10c-22-14-8-28 0-16 8-12 22 2 0 16z").toPath()
-        val tableCat = PathParser().parsePathString("M-24 12h48M-14 12q-2-10 2-18l-1-14 9 8H8l9-8-1 14q4 8 2 18M-13 12q4-7 8 0M5 12q4-7 8 0M-5-3v2M5-3v2M-2 3l2 2 2-2").toPath()
-        val mouse = PathParser().parsePathString("M-16 8q2-18 20-16 10 2 14 16zM-6-7a5 5 0 1 1 7-3M-16 8q-10 0-8-10M10 2v1").toPath()
-        val boxCat = PathParser().parsePathString("M-19 2h38v22h-38zM-19 2l-6-8M19 2l6-8M-11 2v-19l7 6h8l7-6V2M-4-6v1M4-6v1M-2-1l2 1 2-1").toPath()
-        val standCat = PathParser().parsePathString("M-18 24V8q0-8 10-8h14l-1-15 7 6h6l6-6-1 17q-1 9-9 10v12h-6V14H-10v10zM-17 4c-10-5-8-22 3-21M12-2v1M18-2v1").toPath()
-        val wideCat = PathParser().parsePathString("M-18-4V-22l11 8q7-3 14 0l11-8v18c0 24-36 24-36 0zM-9-2a2 2 0 1 0 .1 0M9-2a2 2 0 1 0 .1 0M0 7a3 3 0 1 0 .1 0M-7-13l2 5M0-14v5M7-13l-2 5").toPath()
-        val plus = PathParser().parsePathString("M-2 0h4M0-2v4").toPath()
+private data class DoodleItem(val tx: Float, val ty: Float, val rot: Float, val s: Float, val path: Path)
 
-        val items = listOf(
-            DoodleItem(30f, 30f, -12f, 1f, catA),
-            DoodleItem(90f, 30f, 13f, 0.8f, paw),
-            DoodleItem(150f, 30f, 8f, 1f, loaf),
-            DoodleItem(210f, 30f, -7f, 1f, sitCat),
-            DoodleItem(270f, 30f, 0f, 1f, happyCat),
-            DoodleItem(30f, 90f, -12f, 0.8f, fish),
-            DoodleItem(90f, 90f, 13f, 1f, tallCat),
-            DoodleItem(150f, 90f, 8f, 0.8f, yarn),
-            DoodleItem(210f, 90f, -7f, 1f, peekCat),
-            DoodleItem(270f, 90f, 0f, 0.8f, heart),
-            DoodleItem(30f, 150f, -12f, 1f, tableCat),
-            DoodleItem(90f, 150f, 13f, 0.8f, mouse),
-            DoodleItem(150f, 150f, 8f, 1f, boxCat),
-            DoodleItem(210f, 150f, -7f, 1f, standCat),
-            DoodleItem(270f, 150f, 0f, 1f, wideCat),
-            DoodleItem(30f, 210f, -12f, 0.8f, paw),
-            DoodleItem(90f, 210f, 13f, 1f, catA),
-            DoodleItem(150f, 210f, 8f, 0.8f, fish),
-            DoodleItem(210f, 210f, -7f, 1f, loaf),
-            DoodleItem(270f, 210f, 0f, 0.8f, yarn),
-            DoodleItem(30f, 270f, -12f, 1f, sitCat),
-            DoodleItem(90f, 270f, 13f, 0.8f, heart),
-            DoodleItem(150f, 270f, 8f, 1f, happyCat),
-            DoodleItem(210f, 270f, -7f, 1f, tallCat),
-            DoodleItem(270f, 270f, 0f, 1f, peekCat),
-        )
-        val pluses = listOf(60f, 120f, 180f, 240f).flatMap { x ->
-            listOf(60f, 120f, 180f, 240f).map { y ->
-                DoodleItem(x, y, 0f, 1f, plus)
-            }
+private fun buildDoodleTile(style: ChatDoodleStyle): List<DoodleItem> {
+    val plus = PathParser().parsePathString("M-2 0h4M0-2v4").toPath()
+    val pluses = listOf(60f, 120f, 180f, 240f).flatMap { x ->
+        listOf(60f, 120f, 180f, 240f).map { y ->
+            DoodleItem(x, y, 0f, 1f, plus)
         }
-        items + pluses
     }
-
-    Canvas(modifier = modifier.fillMaxSize()) {
-        val tilePx = 290.dp.toPx()
-        val unit = tilePx / 300f
-        val stroke = Stroke(
-            width = 1.7f * unit,
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round,
-        )
-        val doodleColor = tint.copy(alpha = 0.11f)
-        val cols = (size.width / tilePx).toInt() + 1
-        val rows = (size.height / tilePx).toInt() + 1
-        for (r in 0..rows) {
-            for (c in 0..cols) {
-                val ox = c * tilePx
-                val oy = r * tilePx
-                withTransform({ translate(left = ox, top = oy) }) {
-                    for (item in tilePaths) {
-                        withTransform({
-                            translate(left = item.tx * unit, top = item.ty * unit)
-                            rotate(degrees = item.rot, pivot = Offset.Zero)
-                            scale(scaleX = item.s * unit, scaleY = item.s * unit, pivot = Offset.Zero)
-                        }) {
-                            drawPath(item.path, color = doodleColor, style = stroke)
-                        }
-                    }
-                }
-            }
+    return when (style) {
+        ChatDoodleStyle.CATS -> {
+            val catA = PathParser().parsePathString("M-18-4V-22l11 8q7-3 14 0l11-8v18c0 24-36 24-36 0zM-8-3v3M8-3v3M-3 6l3 3 3-3M-16 4l-9-1M-15 10l-9 3M16 4l9-1M15 10l9 3").toPath()
+            val paw = PathParser().parsePathString("M-8 8c-6-16 22-16 16 0q-8 9-16 0zM-12-4v1M-5-11v1M5-11v1M12-4v1").toPath()
+            val loaf = PathParser().parsePathString("M-22 8c-4-26 40-34 46-4 4 20-30 26-44 8M-22 8l-2-16 9 6 9-6 1 15c-1 10-16 10-17 1M-18 6q2 2 4 0M-11 6q2 2 4 0M24 4c2 18-20 20-34 16").toPath()
+            val sitCat = PathParser().parsePathString("M-12-8v-16l7 6h10l7-6v16c0 14-24 14-24 0zM-9 2c-14 12-14 22-6 23h30c8-1 6-12-9-23M-5-10v2M5-10v2M-4 25v-8M4 25v-8M15 24c14 2 13-18 5-15").toPath()
+            val happyCat = PathParser().parsePathString("M-18-4V-22l11 8q7-3 14 0l11-8v18c0 24-36 24-36 0zM-11-2q3-4 6 0M5-2q3-4 6 0M-6 7q3 4 6 0q3 4 6 0").toPath()
+            val fish = PathParser().parsePathString("M-14 0q14-16 28 0-14 16-28 0l-9-9V9zM8-2v1").toPath()
+            val yarn = PathParser().parsePathString("M0-14a14 14 0 1 0 .1 0M-11-9Q6-7 13 6M-14 0q12 0 18 14M-4-13q14 6 18 14M0 14q10 10 22 2").toPath()
+            val heart = PathParser().parsePathString("M0 10c-22-14-8-28 0-16 8-12 22 2 0 16z").toPath()
+            val boxCat = PathParser().parsePathString("M-19 2h38v22h-38zM-19 2l-6-8M19 2l6-8M-11 2v-19l7 6h8l7-6V2M-4-6v1M4-6v1M-2-1l2 1 2-1").toPath()
+            listOf(
+                DoodleItem(30f, 30f, -12f, 1f, catA),
+                DoodleItem(95f, 35f, 13f, 0.85f, paw),
+                DoodleItem(165f, 30f, 8f, 0.95f, loaf),
+                DoodleItem(245f, 35f, -7f, 0.95f, sitCat),
+                DoodleItem(45f, 105f, -10f, 0.85f, fish),
+                DoodleItem(120f, 100f, 10f, 0.95f, happyCat),
+                DoodleItem(200f, 105f, 8f, 0.8f, yarn),
+                DoodleItem(265f, 100f, 0f, 0.8f, heart),
+                DoodleItem(40f, 180f, -8f, 0.95f, boxCat),
+                DoodleItem(115f, 175f, 12f, 0.8f, paw),
+                DoodleItem(185f, 180f, -10f, 0.9f, catA),
+                DoodleItem(255f, 180f, 6f, 0.85f, fish),
+                DoodleItem(40f, 255f, 0f, 0.8f, heart),
+                DoodleItem(115f, 250f, -8f, 0.95f, loaf),
+                DoodleItem(195f, 255f, 12f, 0.85f, yarn),
+                DoodleItem(260f, 250f, -6f, 0.9f, happyCat),
+            ) + pluses
+        }
+        ChatDoodleStyle.ANIMALS -> {
+            val bear = PathParser().parsePathString("M-16 0a16 14 0 1 0 32 0a16 14 0 1 0 -32 0M-14-10a6 6 0 1 0 10-4M14-10a6 6 0 1 0 -10-4M-6-2v2M6-2v2M-2 5h4M0 5v3").toPath()
+            val bird = PathParser().parsePathString("M-16 4q8-18 24-10q8 4 10-2l-6 10q-10 14-28 2zM-16 4l-8 6M6-2v1M12-2l6 2-5 3").toPath()
+            val fish = PathParser().parsePathString("M-14 0q14-16 28 0-14 16-28 0l-9-9V9zM8-2v1").toPath()
+            val paw = PathParser().parsePathString("M-8 8c-6-16 22-16 16 0q-8 9-16 0zM-12-4v1M-5-11v1M5-11v1M12-4v1").toPath()
+            val leaf = PathParser().parsePathString("M-14 12Q-12-14 14-12Q12 14-14 12zM-14 12L8-6M-4 2l6 2M0-2l-2-6").toPath()
+            val bunny = PathParser().parsePathString("M-12 4a12 10 0 1 0 24 0a12 10 0 1 0 -24 0M-8-4q-6-18 0-18q4 0 4 16M8-4q6-18 0-18q-4 0-4 16M-4 2v2M4 2v2M0 7h2").toPath()
+            val butterfly = PathParser().parsePathString("M0-10v22M0 0q-18-16-14 4q2 10 14 2M0 0q18-16 14 4q-2 10-14 2").toPath()
+            listOf(
+                DoodleItem(38f, 38f, -10f, 0.95f, bear),
+                DoodleItem(120f, 35f, 12f, 0.95f, bird),
+                DoodleItem(205f, 40f, -8f, 0.95f, bunny),
+                DoodleItem(270f, 42f, 14f, 0.85f, leaf),
+                DoodleItem(45f, 115f, 10f, 0.9f, fish),
+                DoodleItem(130f, 110f, -12f, 0.9f, paw),
+                DoodleItem(215f, 115f, 8f, 0.95f, butterfly),
+                DoodleItem(45f, 190f, -14f, 0.9f, leaf),
+                DoodleItem(125f, 190f, 8f, 0.95f, bunny),
+                DoodleItem(205f, 190f, -10f, 0.9f, bear),
+                DoodleItem(270f, 195f, 10f, 0.85f, bird),
+                DoodleItem(45f, 262f, 12f, 0.95f, butterfly),
+                DoodleItem(130f, 260f, -6f, 0.9f, fish),
+                DoodleItem(215f, 262f, 14f, 0.9f, paw),
+            ) + pluses
+        }
+        ChatDoodleStyle.TECH -> {
+            val chip = PathParser().parsePathString("M-12-12h24v24h-24zM-6-6h12v12h-12zM-8-12v-5M0-12v-5M8-12v-5M-8 12v5M0 12v5M8 12v5M-12-8h-5M-12 0h-5M-12 8h-5M12-8h5M12 0h5M12 8h5").toPath()
+            val code = PathParser().parsePathString("M-10-10l-9 10 9 10M10-10l9 10-9 10M3-12l-6 24").toPath()
+            val wifi = PathParser().parsePathString("M-16-4q16-14 32 0M-10 3q10-9 20 0M-4 9q4-4 8 0M0 14v1").toPath()
+            val bolt = PathParser().parsePathString("M2-16L-10 2h9l-3 14L10-2H1z").toPath()
+            val phone = PathParser().parsePathString("M-9-16h18v32h-18zM-9 10h18M-2 13h4").toPath()
+            val node = PathParser().parsePathString("M-14 0h10M4 0h10M0-14v10M0 4v10M-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0").toPath()
+            listOf(
+                DoodleItem(40f, 38f, -6f, 0.95f, chip),
+                DoodleItem(128f, 36f, 10f, 0.95f, code),
+                DoodleItem(218f, 40f, -8f, 0.9f, wifi),
+                DoodleItem(275f, 95f, 12f, 0.9f, bolt),
+                DoodleItem(48f, 115f, 12f, 0.9f, bolt),
+                DoodleItem(132f, 112f, -10f, 0.9f, phone),
+                DoodleItem(212f, 118f, 6f, 0.95f, node),
+                DoodleItem(40f, 190f, -10f, 0.95f, code),
+                DoodleItem(122f, 192f, 6f, 0.95f, chip),
+                DoodleItem(210f, 190f, -12f, 0.9f, phone),
+                DoodleItem(272f, 195f, 10f, 0.85f, wifi),
+                DoodleItem(45f, 260f, 8f, 0.95f, wifi),
+                DoodleItem(130f, 258f, -8f, 0.95f, node),
+                DoodleItem(215f, 260f, 12f, 0.9f, bolt),
+            ) + pluses
+        }
+        ChatDoodleStyle.SPACE -> {
+            val planet = PathParser().parsePathString("M-11 0a11 11 0 1 0 22 0a11 11 0 1 0 -22 0M-20 5Q0 14 20-5").toPath()
+            val moon = PathParser().parsePathString("M6-14a14 14 0 1 0 10 22a11 11 0 1 1 -10-22z").toPath()
+            val rocket = PathParser().parsePathString("M0-18q10 10 8 24h-16q-2-14 8-24zM-8 6l-7 8h7M8 6l7 8h-7M-3-4a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M-3 10l3 8 3-8").toPath()
+            val star = PathParser().parsePathString("M0-14L4-4L14 0L4 4L0 14L-4 4L-14 0L-4-4z").toPath()
+            val comet = PathParser().parsePathString("M6-6a6 6 0 1 0 8 8a6 6 0 1 0 -8-8M4 2l-18 10M0-2l-14 4M6 6l-8 10").toPath()
+            val orbit = PathParser().parsePathString("M-16 0a16 7 0 1 0 32 0a16 7 0 1 0 -32 0M-3-12l3-3 3 3M0-15v30").toPath()
+            listOf(
+                DoodleItem(42f, 40f, -18f, 0.95f, planet),
+                DoodleItem(128f, 36f, 12f, 0.9f, moon),
+                DoodleItem(218f, 42f, 22f, 0.95f, rocket),
+                DoodleItem(275f, 105f, 0f, 0.75f, star),
+                DoodleItem(48f, 118f, 8f, 0.85f, star),
+                DoodleItem(132f, 115f, -12f, 0.95f, comet),
+                DoodleItem(212f, 120f, 16f, 0.9f, orbit),
+                DoodleItem(42f, 192f, 20f, 0.95f, rocket),
+                DoodleItem(125f, 190f, -10f, 0.85f, star),
+                DoodleItem(210f, 192f, -18f, 0.95f, planet),
+                DoodleItem(272f, 198f, 12f, 0.85f, moon),
+                DoodleItem(48f, 262f, -10f, 0.9f, moon),
+                DoodleItem(132f, 260f, 14f, 0.9f, orbit),
+                DoodleItem(218f, 260f, -8f, 0.9f, comet),
+            ) + pluses
+        }
+        ChatDoodleStyle.MINIMAL -> {
+            val dot = PathParser().parsePathString("M-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0").toPath()
+            val ring = PathParser().parsePathString("M-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0").toPath()
+            val wave = PathParser().parsePathString("M-16 0q8-8 16 0t16 0").toPath()
+            listOf(
+                DoodleItem(36f, 36f, 0f, 1f, dot),
+                DoodleItem(112f, 44f, 0f, 0.9f, ring),
+                DoodleItem(198f, 38f, 0f, 1f, wave),
+                DoodleItem(268f, 46f, 0f, 1f, dot),
+                DoodleItem(54f, 112f, 0f, 1f, wave),
+                DoodleItem(142f, 108f, 0f, 1f, dot),
+                DoodleItem(228f, 116f, 0f, 0.9f, ring),
+                DoodleItem(42f, 188f, 0f, 0.9f, ring),
+                DoodleItem(124f, 186f, 0f, 1f, wave),
+                DoodleItem(212f, 194f, 0f, 1f, dot),
+                DoodleItem(272f, 188f, 0f, 0.9f, ring),
+                DoodleItem(52f, 260f, 0f, 1f, dot),
+                DoodleItem(140f, 258f, 0f, 0.9f, ring),
+                DoodleItem(228f, 262f, 0f, 1f, wave),
+            )
         }
     }
 }
 
 /**
- * Single avatar photo with Coil loading & exact Lagoon initial fallback.
+ * Cached repeating doodle wallpaper supporting 5 selectable styles with drawWithCache for smooth scrolling.
+ */
+@Composable
+fun ChatDoodleBackground(
+    tint: Color,
+    styleLabel: String = "Classic Cats",
+    modifier: Modifier = Modifier,
+) {
+    val style = remember(styleLabel) { ChatDoodleStyle.fromLabel(styleLabel) }
+    val tilePaths = remember(style) { buildDoodleTile(style) }
+
+    Spacer(
+        modifier = modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val tilePx = 290.dp.toPx()
+                val unit = tilePx / 300f
+                val stroke = Stroke(
+                    width = (if (style == ChatDoodleStyle.MINIMAL) 1.5f else 1.7f) * unit,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                )
+                val doodleColor = tint.copy(alpha = if (style == ChatDoodleStyle.MINIMAL) 0.08f else 0.11f)
+                val cols = (size.width / tilePx).toInt() + 1
+                val rows = (size.height / tilePx).toInt() + 1
+                onDrawBehind {
+                    for (r in 0..rows) {
+                        for (c in 0..cols) {
+                            val ox = c * tilePx
+                            val oy = r * tilePx
+                            withTransform({ translate(left = ox, top = oy) }) {
+                                for (item in tilePaths) {
+                                    withTransform({
+                                        translate(left = item.tx * unit, top = item.ty * unit)
+                                        rotate(degrees = item.rot, pivot = Offset.Zero)
+                                        scale(scaleX = item.s * unit, scaleY = item.s * unit, pivot = Offset.Zero)
+                                    }) {
+                                        drawPath(item.path, color = doodleColor, style = stroke)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+    )
+}
+
+@Composable
+fun DoodlePreviewCard(
+    style: ChatDoodleStyle,
+    modifier: Modifier = Modifier,
+) {
+    val colors = BunchTheme.colors
+    val tilePaths = remember(style) { buildDoodleTile(style) }
+    Box(
+        modifier = modifier
+            .background(if (colors.isDark) colors.bg else colors.fill)
+            .drawWithCache {
+                val unit = minOf(size.width, size.height) / 170f
+                val stroke = Stroke(
+                    width = 1.6f * unit,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                )
+                val doodleColor = colors.ink.copy(alpha = 0.24f)
+                onDrawBehind {
+                    for (item in tilePaths.take(9)) {
+                        withTransform({
+                            translate(left = item.tx * unit * 0.72f, top = item.ty * unit * 0.72f)
+                            rotate(degrees = item.rot, pivot = Offset.Zero)
+                            scale(scaleX = item.s * unit * 0.72f, scaleY = item.s * unit * 0.72f, pivot = Offset.Zero)
+                        }) {
+                            drawPath(item.path, color = doodleColor, style = stroke)
+                        }
+                    }
+                }
+            },
+    )
+}
+
+/**
+ * Centered fallback initial letter eliminating Android font padding drift.
+ */
+@Composable
+private fun CenteredInitial(
+    initial: String,
+    color: Color,
+    fontSize: androidx.compose.ui.unit.TextUnit,
+) {
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = initial,
+            color = color,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            style = TextStyle(
+                fontFamily = HankenGrotesk,
+                fontWeight = FontWeight.Bold,
+                fontSize = fontSize,
+                lineHeight = fontSize,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+            ),
+        )
+    }
+}
+
+/**
+ * Single avatar photo with Coil downsampled loading & dead-center initial fallback.
  */
 @Composable
 fun AvatarPhoto(
@@ -359,9 +531,11 @@ fun AvatarPhoto(
     fontScale: Float = 1f,
 ) {
     val colors = BunchTheme.colors
-    val (bg, fg) = forceColors ?: avatarColorsFor(colorIndex, colors.isDark)
-    val initial = name.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
-    val fontSize = (size.value * 0.4f * fontScale).coerceAtLeast(10f).sp
+    val density = LocalDensity.current
+    val sizePx = remember(size, density) { with(density) { (size.toPx() * 1.5f).roundToInt().coerceAtLeast(48) } }
+    val (bg, fg) = forceColors ?: avatarColorsFor(colorIndex, colors.isDark, colors.scheme)
+    val initial = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+    val fontSize = (size.value * 0.42f * fontScale).coerceAtLeast(10f).sp
 
     Box(
         modifier = modifier
@@ -376,47 +550,30 @@ fun AvatarPhoto(
                     modifier = Modifier.fillMaxSize(),
                     animateWhiskers = false,
                     showEyesAndFx = true,
-                    backgroundColor = LagoonTop,
+                    backgroundColor = colors.top,
                 )
             }
             !photoRef.isNullOrBlank() -> {
                 val url = BunchFormatting.px(photoRef)
-                SubcomposeAsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
+                val context = LocalContext.current
+                val req = remember(url, sizePx) {
+                    ImageRequest.Builder(context)
                         .data(url)
-                        .crossfade(true)
-                        .build(),
+                        .size(sizePx, sizePx)
+                        .crossfade(false)
+                        .build()
+                }
+                SubcomposeAsyncImage(
+                    model = req,
                     contentDescription = name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
-                    loading = {
-                        Text(
-                            text = initial,
-                            color = fg,
-                            fontFamily = HankenGrotesk,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = fontSize,
-                        )
-                    },
-                    error = {
-                        Text(
-                            text = initial,
-                            color = fg,
-                            fontFamily = HankenGrotesk,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = fontSize,
-                        )
-                    },
+                    loading = { CenteredInitial(initial = initial, color = fg, fontSize = fontSize) },
+                    error = { CenteredInitial(initial = initial, color = fg, fontSize = fontSize) },
                 )
             }
             else -> {
-                Text(
-                    text = initial,
-                    color = fg,
-                    fontFamily = HankenGrotesk,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = fontSize,
-                )
+                CenteredInitial(initial = initial, color = fg, fontSize = fontSize)
             }
         }
     }
@@ -991,7 +1148,7 @@ fun BunchStateView(
                 modifier = Modifier
                     .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(if (colors.isDark) Color(0xFF00667D) else Color(0xFF005066))
+                    .background(colors.tabActive)
                     .clickable(onClick = onButtonClick)
                     .padding(horizontal = 20.dp),
                 contentAlignment = Alignment.Center,

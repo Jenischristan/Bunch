@@ -26,7 +26,10 @@ import com.example.data.MainTab
 import com.example.data.MsgStatus
 import com.example.data.OnboardingStep
 import com.example.data.PersonInfo
+import com.example.data.PollData
 import com.example.data.PreviewMode
+import com.example.data.RecentFileEntry
+import com.example.data.SharedContactData
 import com.example.data.SheetAction
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -100,6 +103,7 @@ data class BunchUiState(
     val blockedNames: Set<String> = emptySet(),
     val devices: List<DeviceEntry> = BunchSeedData.initialDevices(),
     val settings: AppSettings = AppSettings(),
+    val recentFiles: List<RecentFileEntry> = emptyList(),
 
     // Chat screen
     val activeChatId: String? = null,
@@ -167,6 +171,11 @@ class BunchViewModel(application: Application) : AndroidViewModel(application) {
             darkOverride = store.loadDarkOverride(),
             appLockEnabled = store.loadAppLockEnabled() && store.loadAppLockPinHash() != null,
             appLockTimeoutSec = store.loadAppLockTimeoutSec(),
+            settings = AppSettings(
+                colorScheme = store.loadColorScheme(),
+                doodleStyle = store.loadDoodleStyle(),
+            ),
+            recentFiles = store.loadRecentFiles(),
         )
     )
     val state: StateFlow<BunchUiState> = _state.asStateFlow()
@@ -264,6 +273,22 @@ class BunchViewModel(application: Application) : AndroidViewModel(application) {
                 settings = it.settings.copy(themeMode = mode),
             )
         }
+    }
+
+    fun applyColorScheme(label: String) {
+        store.saveColorScheme(label)
+        _state.update {
+            it.copy(settings = it.settings.copy(colorScheme = label))
+        }
+        showToast("Color scheme: $label")
+    }
+
+    fun applyDoodleStyle(label: String) {
+        store.saveDoodleStyle(label)
+        _state.update {
+            it.copy(settings = it.settings.copy(doodleStyle = label))
+        }
+        showToast("Chat doodles: $label")
     }
 
     // ---- App Lock ----
@@ -1132,6 +1157,8 @@ class BunchViewModel(application: Application) : AndroidViewModel(application) {
         chatIdOverride: String? = null,
         forwarded: Boolean = false,
         file: FileAttachment? = null,
+        poll: PollData? = null,
+        sharedContact: SharedContactData? = null,
     ) {
         val targetId = chatIdOverride ?: _state.value.activeChatId ?: return
         val c = _state.value.chats.firstOrNull { it.id == targetId } ?: return
@@ -1146,6 +1173,8 @@ class BunchViewModel(application: Application) : AndroidViewModel(application) {
             quote = if (forwarded) null else _state.value.replyQuote,
             forwarded = forwarded,
             file = file,
+            poll = poll,
+            sharedContact = sharedContact,
             dateHeader = if (hasToday) null else "Today",
         )
         history.add(msg)
@@ -1224,23 +1253,121 @@ class BunchViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun attachFileUri(uri: Uri) {
-        val resolver = getApplication<Application>().contentResolver
-        var fileName = "attachment"
-        var fileSize = 1024L
-        resolver.query(uri, null, null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                if (nameIdx >= 0) fileName = cursor.getString(nameIdx) ?: fileName
-                if (sizeIdx >= 0) fileSize = cursor.getLong(sizeIdx)
+    fun sendPoll(poll: PollData) {
+        sendMessage(text = "Poll: ${poll.question}", poll = poll)
+    }
+
+    fun votePoll(msgIndex: Int, optionId: String) {
+        val c = _state.value.activeChat ?: return
+        val history = c.history?.toMutableList() ?: return
+        val msg = history.getOrNull(msgIndex) ?: return
+        val poll = msg.poll ?: return
+        val me = _state.value.meName
+
+        val alreadyVotedThis = poll.options.any { it.id == optionId && me in it.voters }
+        val alreadyVotedAny = poll.options.any { me in it.voters }
+
+        if (!poll.allowRevote && !poll.allowMultiple && alreadyVotedAny && !alreadyVotedThis) {
+            showToast("Revoting is turned off for this poll")
+            return
+        }
+        if (!poll.allowRevote && alreadyVotedThis) {
+            showToast("Your vote is locked")
+            return
+        }
+
+        val updatedOptions = poll.options.map { opt ->
+            val hasMe = me in opt.voters
+            when {
+                opt.id == optionId && hasMe -> opt.copy(voters = opt.voters - me)
+                opt.id == optionId && !hasMe -> opt.copy(voters = opt.voters + me)
+                !poll.allowMultiple && hasMe -> opt.copy(voters = opt.voters - me)
+                else -> opt
             }
         }
+        history[msgIndex] = msg.copy(poll = poll.copy(options = updatedOptions))
+        _state.update { s ->
+            s.copy(
+                chats = s.chats.map { if (it.id == c.id) it.copy(history = history) else it },
+            )
+        }
+    }
+
+    fun sendSharedContact(contact: SharedContactData) {
+        sendMessage(
+            text = "Contact: ${contact.name}",
+            sharedContact = contact,
+        )
+    }
+
+    fun attachFileUri(uri: Uri) {
+        val resolver = getApplication<Application>().contentResolver
+        try {
+            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: Exception) {
+        }
+        var fileName = "attachment"
+        var fileSize = 1024L
+        try {
+            resolver.query(uri, null, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (nameIdx >= 0) fileName = cursor.getString(nameIdx) ?: fileName
+                    if (sizeIdx >= 0) fileSize = cursor.getLong(sizeIdx)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        val mimeType = try {
+            resolver.getType(uri) ?: "*/*"
+        } catch (_: Exception) {
+            "*/*"
+        }
+        val lowerName = fileName.lowercase(Locale.US)
+        val isImage = mimeType.startsWith("image/") ||
+            listOf(".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic").any { lowerName.endsWith(it) }
+        val isVideo = mimeType.startsWith("video/") ||
+            listOf(".mp4", ".mov", ".mkv", ".webm", ".avi").any { lowerName.endsWith(it) }
+        val sizeLabel = BunchFormatting.fileSizeLabel(fileSize)
+        val uriString = uri.toString()
+
+        val entry = RecentFileEntry(
+            name = fileName,
+            size = sizeLabel,
+            uriString = uriString,
+            mimeType = mimeType,
+        )
+        store.addRecentFile(entry)
+        val updatedRecent = store.loadRecentFiles()
+        _state.update { it.copy(recentFiles = updatedRecent) }
+
         sendMessage(
             text = fileName,
             file = FileAttachment(
-                size = BunchFormatting.fileSizeLabel(fileSize),
-                uriString = uri.toString(),
+                size = sizeLabel,
+                uriString = uriString,
+                fileName = fileName,
+                mimeType = mimeType,
+                isImage = isImage,
+                isVideo = isVideo,
+            ),
+        )
+    }
+
+    fun attachRecentFile(entry: RecentFileEntry) {
+        store.addRecentFile(entry.copy(timestampMs = System.currentTimeMillis()))
+        val updatedRecent = store.loadRecentFiles()
+        _state.update { it.copy(recentFiles = updatedRecent) }
+        sendMessage(
+            text = entry.name,
+            file = FileAttachment(
+                size = entry.size,
+                uriString = entry.uriString,
+                fileName = entry.name,
+                mimeType = entry.mimeType,
+                isImage = entry.isImage,
+                isVideo = entry.isVideo,
             ),
         )
     }

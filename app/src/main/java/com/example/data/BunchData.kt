@@ -379,6 +379,61 @@ class BunchLocalStore(context: Context) {
         prefs.edit().putInt("applock_timeout_sec", seconds).apply()
     }
 
+    fun loadColorScheme(): String = prefs.getString("color_scheme", "Lagoon") ?: "Lagoon"
+
+    fun saveColorScheme(label: String) {
+        prefs.edit().putString("color_scheme", label).apply()
+    }
+
+    fun loadDoodleStyle(): String = prefs.getString("doodle_style", "Classic Cats") ?: "Classic Cats"
+
+    fun saveDoodleStyle(label: String) {
+        prefs.edit().putString("doodle_style", label).apply()
+    }
+
+    fun loadRecentFiles(): List<RecentFileEntry> {
+        val raw = prefs.getString("recent_files", null) ?: return emptyList()
+        val list = mutableListOf<RecentFileEntry>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val uri = o.optString("uri", "")
+                if (uri.isNotBlank()) {
+                    list.add(
+                        RecentFileEntry(
+                            name = o.optString("name", "File"),
+                            size = o.optString("size", ""),
+                            uriString = uri,
+                            mimeType = o.optString("mime", "*/*"),
+                            timestampMs = o.optLong("ts", 0L),
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return list
+    }
+
+    fun addRecentFile(entry: RecentFileEntry) {
+        val current = loadRecentFiles().filterNot { it.uriString == entry.uriString }
+        val updated = (listOf(entry) + current).take(20)
+        val arr = JSONArray()
+        updated.forEach { f ->
+            arr.put(
+                JSONObject().apply {
+                    put("name", f.name)
+                    put("size", f.size)
+                    put("uri", f.uriString)
+                    put("mime", f.mimeType)
+                    put("ts", f.timestampMs)
+                }
+            )
+        }
+        prefs.edit().putString("recent_files", arr.toString()).apply()
+    }
+
     fun loadBookOps(keySuffix: String): List<BookOp> {
         val raw = prefs.getString("book_$keySuffix", null) ?: return emptyList()
         val list = mutableListOf<BookOp>()

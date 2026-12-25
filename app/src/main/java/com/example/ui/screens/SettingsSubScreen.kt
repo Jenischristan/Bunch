@@ -49,10 +49,11 @@ import com.example.ui.BunchViewModel
 import com.example.ui.components.BunchIcons
 import com.example.ui.components.BunchKittyMascot
 import com.example.ui.theme.BricolageGrotesque
+import com.example.ui.components.DoodlePreviewCard
+import com.example.ui.theme.AppColorScheme
 import com.example.ui.theme.BunchTheme
+import com.example.ui.theme.ChatDoodleStyle
 import com.example.ui.theme.HankenGrotesk
-import com.example.ui.theme.LagoonBlue
-import com.example.ui.theme.LagoonTop
 
 @Composable
 fun SettingsSubScreen(
@@ -74,6 +75,8 @@ fun SettingsSubScreen(
         "privacy" -> "Privacy"
         "chat" -> "Chat"
         "appearance" -> "Appearance"
+        "colors" -> "Color scheme"
+        "doodles" -> "Chat doodles"
         "notify" -> "Notifications"
         "storage" -> "Storage and data"
         "net" -> "Network usage"
@@ -245,7 +248,154 @@ fun SettingsSubScreen(
 
                     "appearance" -> {
                         SettingsRow("Theme", s.themeMode) { vm.openSettingOptionSheet("mode") }
+                        SettingsRow("Color scheme", s.colorScheme) { vm.openSettingsScreen("colors") }
+                        SettingsRow("Chat doodles", s.doodleStyle) { vm.openSettingsScreen("doodles") }
                         SettingsRow("App icon", s.appIcon) { vm.openSettingOptionSheet("icon") }
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(
+                            text = "Quick colors",
+                            color = colors.soft,
+                            fontFamily = HankenGrotesk,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            AppColorScheme.entries.take(6).forEach { scheme ->
+                                val selected = scheme.label == s.colorScheme
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(scheme.previewColor)
+                                        .clickable { vm.applyColorScheme(scheme.label) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = BunchIcons.CheckLine,
+                                            contentDescription = "Selected ${scheme.label}",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    "colors" -> {
+                        Text(
+                            text = "Updates the entire app theme and the Bunch cat logo.",
+                            color = colors.soft,
+                            fontFamily = HankenGrotesk,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                        AppColorScheme.entries.forEach { scheme ->
+                            val selected = scheme.label == s.colorScheme
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 60.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected) colors.fill else Color.Transparent)
+                                    .clickable { vm.applyColorScheme(scheme.label) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(scheme.previewColor),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = BunchIcons.CheckLine,
+                                            contentDescription = "Selected",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = scheme.label,
+                                    color = colors.ink,
+                                    fontFamily = HankenGrotesk,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 16.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(scheme.catFur),
+                                )
+                            }
+                        }
+                    }
+
+                    "doodles" -> {
+                        Text(
+                            text = "Choose the background doodle pattern shown inside chats.",
+                            color = colors.soft,
+                            fontFamily = HankenGrotesk,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                        ChatDoodleStyle.entries.forEach { doodle ->
+                            val selected = doodle.label == s.doodleStyle
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (selected) colors.fill else colors.chip)
+                                    .clickable { vm.applyDoodleStyle(doodle.label) }
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                DoodlePreviewCard(
+                                    style = doodle,
+                                    modifier = Modifier
+                                        .size(width = 76.dp, height = 56.dp)
+                                        .clip(RoundedCornerShape(12.dp)),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = doodle.label,
+                                        color = colors.ink,
+                                        fontFamily = HankenGrotesk,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.5.sp,
+                                    )
+                                    Text(
+                                        text = doodle.subtitle,
+                                        color = colors.soft,
+                                        fontFamily = HankenGrotesk,
+                                        fontSize = 12.8.sp,
+                                    )
+                                }
+                                if (selected) {
+                                    Icon(
+                                        imageVector = BunchIcons.CheckLine,
+                                        contentDescription = "Selected",
+                                        tint = colors.hot,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     "notify" -> {
@@ -364,13 +514,13 @@ fun SettingsSubScreen(
                                 modifier = Modifier
                                     .size(96.dp)
                                     .clip(RoundedCornerShape(24.dp))
-                                    .background(LagoonTop),
+                                    .background(colors.top),
                             ) {
                                 BunchKittyMascot(
                                     modifier = Modifier.fillMaxSize(),
                                     animateWhiskers = false,
                                     showEyesAndFx = true,
-                                    backgroundColor = LagoonTop,
+                                    backgroundColor = colors.top,
                                 )
                             }
                             Spacer(modifier = Modifier.height(10.dp))
@@ -454,7 +604,7 @@ fun SettingsSubScreen(
                                 Checkbox(
                                     checked = checked,
                                     onCheckedChange = { vm.toggleBlockedPicker(n) },
-                                    colors = CheckboxDefaults.colors(checkedColor = LagoonBlue),
+                                    colors = CheckboxDefaults.colors(checkedColor = colors.hot),
                                 )
                                 Text(
                                     text = n,
