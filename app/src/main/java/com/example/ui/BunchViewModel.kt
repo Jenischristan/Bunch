@@ -188,7 +188,7 @@ class BunchViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            delay(1500)
+            delay(600)
             finishSplash()
         }
     }

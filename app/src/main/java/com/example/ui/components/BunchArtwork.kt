@@ -1117,15 +1117,23 @@ fun BunchStateView(
     subtitle: String,
     buttonLabel: String? = null,
     onButtonClick: (() -> Unit)? = null,
+    catAnim: BunchCatAnim? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = BunchTheme.colors
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 56.dp),
+            .padding(horizontal = 32.dp, vertical = if (catAnim != null) 36.dp else 56.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        if (catAnim != null) {
+            BunchAnimatedCat(
+                anim = catAnim,
+                modifier = Modifier.size(144.dp),
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+        }
         Text(
             text = title,
             color = colors.ink,

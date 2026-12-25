@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -207,12 +208,14 @@ private fun BunchAppRoot(
             .fillMaxSize()
             .background(colors.bg),
     ) {
-        // Layer 0: Main shell (Chats / Groups / Favourites / Settings)
-        MainShellScreen(
-            state = state,
-            vm = vm,
-            onToggleThemeWithReveal = onToggleThemeWithReveal,
-        )
+        // Layer 0: Main shell (Chats / Groups / Favourites / Settings) — deferred until splash completes
+        if (!state.showSplash) {
+            MainShellScreen(
+                state = state,
+                vm = vm,
+                onToggleThemeWithReveal = onToggleThemeWithReveal,
+            )
+        }
 
         // Layer 1: Own profile sits beneath the floating tabs bar
         AnimatedVisibility(
@@ -367,8 +370,8 @@ private fun BunchAppRoot(
 
         AnimatedVisibility(
             visible = state.showSplash,
-            enter = fadeIn(tween(100)),
-            exit = fadeOut(tween(320)),
+            enter = EnterTransition.None,
+            exit = fadeOut(tween(240)),
         ) {
             SplashScreen(
                 onSkip = vm::finishSplash,

@@ -77,6 +77,8 @@ import com.example.ui.BunchUiState
 import com.example.ui.BunchViewModel
 import com.example.ui.components.BunchIcons
 import com.example.ui.components.BunchLogoWordmark
+import com.example.ui.components.BunchAnimatedCat
+import com.example.ui.components.BunchCatAnim
 import com.example.ui.components.BunchStateView
 import com.example.ui.components.ChatAvatar
 import com.example.ui.theme.BunchTheme
@@ -479,8 +481,16 @@ private fun ChatListBody(
 
     when (state.previewMode) {
         PreviewMode.LOADING -> {
-            Column(modifier = Modifier.fillMaxSize().padding(top = 22.dp)) {
-                repeat(6) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(top = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                BunchAnimatedCat(
+                    anim = BunchCatAnim.RUNNING,
+                    modifier = Modifier.size(128.dp),
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                repeat(5) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -507,6 +517,7 @@ private fun ChatListBody(
                 subtitle = "Check your connection, then try again.",
                 buttonLabel = "Try again",
                 onButtonClick = { vm.retryLoadChats() },
+                catAnim = BunchCatAnim.ROLLING,
             )
         }
 
@@ -527,14 +538,14 @@ private fun ChatListBody(
             }
 
             if (filtered.isEmpty()) {
-                val (h, p) = if (q.isNotEmpty()) {
-                    "No matches" to "Try a different name or word."
+                val (h, p, anim) = if (q.isNotEmpty()) {
+                    Triple("No matches", "Try a different name or word.", BunchCatAnim.ROLLING)
                 } else when (tab) {
-                    MainTab.GROUPS -> "No groups yet" to "Tap + to start a group."
-                    MainTab.FAVOURITES -> "No favourites yet" to "Touch and hold a chat to add it."
-                    else -> "No chats yet" to "Tap + to start your first one."
+                    MainTab.GROUPS -> Triple("No groups yet", "Tap + to start a group.", BunchCatAnim.SLEEPING)
+                    MainTab.FAVOURITES -> Triple("No favourites yet", "Touch and hold a chat to add it.", BunchCatAnim.LOVE_JUMP)
+                    else -> Triple("No chats yet", "Tap + to start your first one.", BunchCatAnim.SLEEPING)
                 }
-                BunchStateView(title = h, subtitle = p)
+                BunchStateView(title = h, subtitle = p, catAnim = anim)
             } else {
                 LazyColumn(
                     modifier = Modifier
@@ -701,32 +712,32 @@ private fun SettingsHomeList(onSelect: (String) -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .testTag("settings_home_list"),
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 22.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 108.dp),
     ) {
         items(menu, key = { it.first }) { (key, label, icon) ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .heightIn(min = 64.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .clickable { onSelect(key) }
-                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                    .padding(horizontal = 14.dp, vertical = 16.dp)
                     .testTag("settings_item_$key"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
                     tint = colors.ink,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(28.dp),
                 )
                 Text(
                     text = label,
                     color = colors.ink,
                     fontFamily = HankenGrotesk,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 16.sp,
+                    fontSize = 19.sp,
                 )
             }
         }

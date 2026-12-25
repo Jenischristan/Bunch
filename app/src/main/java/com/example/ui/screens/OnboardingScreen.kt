@@ -85,6 +85,8 @@ import com.example.data.OnboardingStep
 import com.example.data.SheetAction
 import com.example.ui.BunchUiState
 import com.example.ui.BunchViewModel
+import com.example.ui.components.BunchAnimatedCat
+import com.example.ui.components.BunchCatAnim
 import com.example.ui.components.BunchIcons
 import com.example.ui.components.BunchKittyMascot
 import com.example.ui.components.BunchWordmarkText
@@ -101,12 +103,10 @@ fun SplashScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = BunchTheme.colors
-    var catVisible by remember { mutableStateOf(false) }
     var wordVisible by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        catVisible = true
-        delay(200)
+        delay(120)
         wordVisible = true
     }
 
@@ -122,21 +122,16 @@ fun SplashScreen(
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            AnimatedVisibility(
-                visible = catVisible,
-                enter = fadeIn(tween(500)) + scaleIn(initialScale = 0.94f, animationSpec = tween(500)),
-            ) {
-                BunchKittyMascot(
-                    modifier = Modifier
-                        .width(210.dp)
-                        .height(150.dp),
-                    animateWhiskers = true,
-                )
-            }
+            BunchKittyMascot(
+                modifier = Modifier
+                    .width(210.dp)
+                    .height(150.dp),
+                animateWhiskers = true,
+            )
             Spacer(modifier = Modifier.height(28.dp))
             AnimatedVisibility(
                 visible = wordVisible,
-                enter = fadeIn(tween(400)) + scaleIn(initialScale = 0.94f, animationSpec = tween(400)),
+                enter = fadeIn(tween(320)) + scaleIn(initialScale = 0.94f, animationSpec = tween(320)),
             ) {
                 BunchWordmarkText(
                     tint = colors.ink,
@@ -316,13 +311,11 @@ fun OnboardingScreen(
                     ) {
                         when (activeStep) {
                             OnboardingStep.WELCOME -> {
-                                BunchKittyMascot(
-                                    modifier = Modifier
-                                        .width(180.dp)
-                                        .height(128.dp),
-                                    animateWhiskers = true,
+                                BunchAnimatedCat(
+                                    anim = BunchCatAnim.LOVE_JUMP,
+                                    modifier = Modifier.size(184.dp),
                                 )
-                                Spacer(modifier = Modifier.height(28.dp))
+                                Spacer(modifier = Modifier.height(14.dp))
                                 Text(
                                     text = "Welcome to Bunch",
                                     color = colors.ink,

@@ -109,6 +109,7 @@ import com.example.data.SharedContactData
 import com.example.ui.BunchUiState
 import com.example.ui.BunchViewModel
 import com.example.ui.components.AvatarPhoto
+import com.example.ui.components.BunchCatAnim
 import com.example.ui.components.BunchIcons
 import com.example.ui.components.BunchStateView
 import com.example.ui.components.ChatAvatar
@@ -497,6 +498,7 @@ fun ChatScreen(
                     BunchStateView(
                         title = if (q.isNotEmpty()) "No matches" else "No messages yet",
                         subtitle = if (q.isNotEmpty()) "Try another word." else "Say hello to start the chat.",
+                        catAnim = if (q.isNotEmpty()) BunchCatAnim.ROLLING else BunchCatAnim.SLEEPING,
                     )
                 } else {
                     LazyColumn(
