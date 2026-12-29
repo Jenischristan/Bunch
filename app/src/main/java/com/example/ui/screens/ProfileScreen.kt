@@ -11,7 +11,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,14 +36,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -53,7 +50,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.BunchFormatting
-import com.example.data.BunchSeedData
 import com.example.data.ChatItem
 import com.example.data.MainTab
 import com.example.ui.BunchUiState
@@ -63,6 +59,10 @@ import com.example.ui.components.BunchIcons
 import com.example.ui.theme.BunchTheme
 import com.example.ui.theme.HankenGrotesk
 import com.example.ui.theme.LagoonOnline
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
+
 
 @Composable
 fun ProfileScreen(
@@ -84,20 +84,20 @@ fun ProfileScreen(
 
     val allMessages = remember(chat, state.chats) {
         if (chat != null) {
-            chat.history ?: BunchSeedData.buildHistoryFor(chat)
+            chat.history.orEmpty()
         } else {
-            state.chats.flatMap { (it.history ?: BunchSeedData.buildHistoryFor(it)).filter { m -> m.isMe } }
+            state.chats.flatMap { it.history.orEmpty().filter { m -> m.isMe } }
         }
     }
     val docs = remember(allMessages) { allMessages.filter { it.file != null }.reversed() }
-    val urlRegex = remember { Regex("https?://\\S+") }
     val links = remember(allMessages) {
         allMessages.filter { it.file == null }
-            .flatMap { m -> urlRegex.findAll(m.text).map { it.value }.toList() }
+            .flatMap { m -> URL_REGEX.findAll(m.text).map { it.value }.toList() }
             .reversed()
     }
 
-    val barInk by remember {
+    // Do not pass scrollState.value as a remember key: derivedStateOf tracks it internally.
+    val barInk by remember(docsOrLinks, colors.ink) {
         derivedStateOf {
             val threshold = if (docsOrLinks != null) 30 else 70
             if (scrollState.value > threshold) colors.ink else Color.White
@@ -166,7 +166,7 @@ fun ProfileScreen(
                                                 label = m.text,
                                                 onClick = {
                                                     val uriStr = m.file?.uriString
-                                                    if (uriStr.isNullOrBlank()) vm.showToast("This is a sample file")
+                                                    if (uriStr.isNullOrBlank()) vm.showToast("File isn’t available")
                                                     else {
                                                         try {
                                                             context.startActivity(
@@ -174,7 +174,7 @@ fun ProfileScreen(
                                                                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                                             )
                                                         } catch (_: Exception) {
-                                                            vm.showToast("This is a sample file")
+                                                            vm.showToast("File isn’t available")
                                                         }
                                                     }
                                                 },
@@ -458,7 +458,7 @@ fun ProfileScreen(
                                     onItemClick = { idx ->
                                         val m = docs[idx]
                                         val uriStr = m.file?.uriString
-                                        if (uriStr.isNullOrBlank()) vm.showToast("This is a sample file")
+                                        if (uriStr.isNullOrBlank()) vm.showToast("File isn’t available")
                                         else {
                                             try {
                                                 context.startActivity(
@@ -466,7 +466,7 @@ fun ProfileScreen(
                                                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                                 )
                                             } catch (_: Exception) {
-                                                vm.showToast("This is a sample file")
+                                                vm.showToast("File isn’t available")
                                             }
                                         }
                                     },
@@ -568,204 +568,6 @@ fun ProfileScreen(
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(modifier = Modifier.size(48.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProfileQuickAction(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-) {
-    val colors = BunchTheme.colors
-    Column(
-        modifier = Modifier
-            .widthIn(min = 66.dp)
-            .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = colors.hot,
-            modifier = Modifier.size(22.dp),
-        )
-        Text(
-            text = label,
-            color = colors.hot,
-            fontFamily = HankenGrotesk,
-            fontSize = 13.5.sp,
-        )
-    }
-}
-
-@Composable
-private fun ProfileInfoRow(
-    icon: ImageVector,
-    value: String,
-    label: String,
-) {
-    val colors = BunchTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = colors.soft,
-            modifier = Modifier.size(22.dp),
-        )
-        Column {
-            Text(
-                text = value,
-                color = colors.ink,
-                fontFamily = HankenGrotesk,
-                fontSize = 15.5.sp,
-            )
-            Text(
-                text = label,
-                color = colors.ink.copy(alpha = 0.7f),
-                fontFamily = HankenGrotesk,
-                fontSize = 12.5.sp,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ProfileRowButton(
-    icon: ImageVector,
-    label: String,
-    trailingValue: String? = null,
-    isDanger: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val colors = BunchTheme.colors
-    val tint = if (isDanger) colors.danger else colors.soft
-    val textColor = if (isDanger) colors.danger else colors.ink
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(22.dp),
-        )
-        Text(
-            text = label,
-            color = textColor,
-            fontFamily = HankenGrotesk,
-            fontSize = 15.5.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (trailingValue != null) {
-            Text(
-                text = trailingValue,
-                color = colors.ink.copy(alpha = 0.65f),
-                fontFamily = HankenGrotesk,
-                fontSize = 13.5.sp,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ProfileMediaStrip(
-    title: String,
-    items: List<Pair<String, ImageVector>>,
-    onSeeAll: () -> Unit,
-    onItemClick: (Int) -> Unit,
-) {
-    val colors = BunchTheme.colors
-    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onSeeAll)
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = title,
-                color = colors.ink,
-                fontFamily = HankenGrotesk,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.5.sp,
-            )
-            Icon(
-                imageVector = BunchIcons.RightLine,
-                contentDescription = "See all",
-                tint = colors.soft,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        if (items.isEmpty()) {
-            Text(
-                text = "Nothing shared yet.",
-                color = colors.soft,
-                fontFamily = HankenGrotesk,
-                fontSize = 14.5.sp,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            )
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items.forEachIndexed { idx, (label, icon) ->
-                    Column(
-                        modifier = Modifier
-                            .width(92.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(colors.fill)
-                            .clickable { onItemClick(idx) }
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = label,
-                            tint = colors.soft,
-                            modifier = Modifier.size(28.dp),
-                        )
-                        Text(
-                            text = label,
-                            color = colors.ink,
-                            fontFamily = HankenGrotesk,
-                            fontSize = 11.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
             }
         }
     }

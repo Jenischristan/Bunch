@@ -1,0 +1,425 @@
+package com.example.ui
+
+import com.example.workspace.WorkspaceCommand
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.lifecycle.viewModelScope
+import com.example.data.BunchFormatting
+import com.example.data.ChatMessage
+import com.example.data.FileAttachment
+import com.example.data.MsgStatus
+import com.example.data.PollData
+import com.example.data.RecentFileEntry
+import com.example.data.SharedContactData
+import com.example.data.SheetAction
+import com.example.workspace.PendingSend
+import com.example.workspace.WorkspaceEvent
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.Locale
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
+
+
+internal fun BunchViewModel.openChatImpl(chatId: String) {
+    _state.update { s ->
+        s.copy(
+            chats = s.chats.map { c -> if (c.id == chatId) c.copy(unreadCount = 0) else c },
+            activeChatId = chatId,
+            selectedMessageIndex = null,
+            replyQuote = null,
+            chatSearchOpen = false,
+            chatSearchQuery = "",
+            showMainMenu = false,
+            selectedChatRowId = null,
+        )
+    }
+    if (remoteSessionActive && chatId != SUPPORT_CHAT_ID) {
+        remoteCall(refresh = true) { repo ->
+            runCatching { repo.submit(WorkspaceCommand.ManageAccount(WorkspaceCommand.AccountAction.UpdatePresence(true, deviceKey))) }
+            repo.submit(WorkspaceCommand.ManageChat(WorkspaceCommand.ChatAction.MarkRead(chatId)))
+        }
+    }
+    }
+
+internal fun BunchViewModel.closeChatImpl() {
+    _state.update {
+        it.copy(
+            activeChatId = null,
+            selectedMessageIndex = null,
+            replyQuote = null,
+            chatSearchOpen = false,
+            chatSearchQuery = "",
+        )
+    }
+    }
+
+internal fun BunchViewModel.toggleChatSearchImpl() {
+    _state.update { s ->
+        val next = !s.chatSearchOpen
+        s.copy(
+            chatSearchOpen = next,
+            chatSearchQuery = "",
+            selectedMessageIndex = null,
+        )
+    }
+    }
+
+internal fun BunchViewModel.openChatSearchDirectlyImpl() {
+    _state.update {
+        it.copy(
+            profileOpen = false,
+            chatSearchOpen = true,
+            chatSearchQuery = "",
+            selectedMessageIndex = null,
+        )
+    }
+    }
+
+internal fun BunchViewModel.setChatSearchQueryImpl(q: String) {
+    _state.update { it.copy(chatSearchQuery = q, selectedMessageIndex = null) }
+    }
+
+internal fun BunchViewModel.selectMessageImpl(index: Int?) {
+    _state.update { it.copy(selectedMessageIndex = index) }
+    }
+
+internal fun BunchViewModel.toggleActiveChatFavImpl() {
+    val c = _state.value.activeChat?.takeUnless { it.isSupport } ?: return
+    val nextFav = !c.isFav
+    _state.update { s ->
+        s.copy(chats = s.chats.map { if (it.id == c.id) it.copy(isFav = nextFav) else it })
+    }
+    syncChatPrefs(c.id, WorkspaceCommand.ChatPreferences(favourite = nextFav))
+    showToast(if (nextFav) "Added to favourites" else "Removed from favourites")
+    }
+
+internal fun BunchViewModel.startReplyImpl(index: Int) {
+    val c = _state.value.activeChat ?: return
+    val msg = c.history?.getOrNull(index) ?: return
+    _state.update { it.copy(replyQuote = msg.text, selectedMessageIndex = null) }
+    }
+
+internal fun BunchViewModel.cancelReplyImpl() {
+    _state.update { it.copy(replyQuote = null) }
+    }
+
+internal fun BunchViewModel.reactToMessageImpl(index: Int, emoji: String) {
+    val c = _state.value.activeChat?.takeUnless { it.isSupport } ?: return
+    val history = c.history?.toMutableList() ?: return
+    val msg = history.getOrNull(index) ?: return
+    val map = msg.reactions.toMutableMap()
+    msg.myReaction?.let { prev ->
+        val n = (map[prev] ?: 1) - 1
+        if (n <= 0) map.remove(prev) else map[prev] = n
+    }
+    val nextMy = if (msg.myReaction == emoji) null else {
+        map[emoji] = (map[emoji] ?: 0) + 1
+        emoji
+    }
+    history[index] = msg.copy(reactions = map, myReaction = nextMy)
+    _state.update { s ->
+        s.copy(
+            selectedMessageIndex = null,
+            chats = s.chats.map { if (it.id == c.id) it.copy(history = history) else it },
+        )
+    }
+    val previous = msg.myReaction
+    if (previous != null && previous != nextMy) {
+        remoteCall(refresh = true) { it.submit(WorkspaceCommand.ManageMessage(WorkspaceCommand.MessageAction.React(msg.id, previous, false))) }
+    }
+    if (nextMy != null) {
+        remoteCall(refresh = true) { it.submit(WorkspaceCommand.ManageMessage(WorkspaceCommand.MessageAction.React(msg.id, nextMy, true))) }
+    }
+    }
+
+internal fun BunchViewModel.togglePinSelectedMessageImpl() {
+    val c = _state.value.activeChat?.takeUnless { it.isSupport } ?: return
+    val idx = _state.value.selectedMessageIndex ?: return
+    val history = c.history ?: return
+    val target = history.getOrNull(idx) ?: return
+    if (target.status == MsgStatus.PENDING) {
+        showToast("Wait until the message is sent")
+        return
+    }
+    if (!remoteSessionActive || gateway == null) {
+        showToast("Not connected to backend")
+        return
+    }
+    val wasPinned = target.pinned
+    // Only one pinned message per chat; a message hidden for me (deleted for
+    // me only) still keeps its server pin, so keep local pin state scoped to
+    // the visible history and let the server RPC clear all other pins.
+    val updated = history.map { m -> m.copy(pinned = m.id == target.id && !wasPinned) }
+    _state.update { s ->
+        s.copy(
+            selectedMessageIndex = null,
+            chats = s.chats.map { if (it.id == c.id) it.copy(history = updated) else it },
+        )
+    }
+    viewModelScope.launch {
+        try {
+            withWorkspace { it.submit(WorkspaceCommand.ManageMessage(WorkspaceCommand.MessageAction.Pin(target.id, !wasPinned))) }
+            scheduleRemoteRefresh()
+            showToast(if (wasPinned) "Message unpinned" else "Message pinned")
+        } catch (_: Exception) {
+            _state.update { s ->
+                s.copy(chats = s.chats.map { if (it.id == c.id) it.copy(history = history) else it })
+            }
+            showToast("Couldn’t sync pin")
+        }
+    }
+    }
+
+internal fun BunchViewModel.removeMessageLocallyImpl(chatId: String, messageId: String) {
+    remoteAttachmentBytes.remove(messageId)
+    dispatch(WorkspaceEvent.CancelLocalMessage(chatId, messageId))
+    _state.update { it.copy(selectedMessageIndex = null) }
+    }
+
+internal fun BunchViewModel.deleteSelectedMessageImpl() {
+    val c = _state.value.activeChat ?: return
+    val idx = _state.value.selectedMessageIndex ?: return
+    val target = c.history?.getOrNull(idx) ?: return
+    if (target.status == MsgStatus.PENDING) {
+        openActionSheet(
+            title = "This message is still waiting to be sent.",
+            actions = listOf(
+                SheetAction("Cancel sending", isDanger = true) {
+                    removeMessageLocally(c.id, target.id)
+                    showToast("Message cancelled")
+                },
+                SheetAction("Keep") {},
+            ),
+        )
+        return
+    }
+    if (!remoteSessionActive || gateway == null) {
+        showToast("Not connected to backend")
+        return
+    }
+    val deleteForMe = SheetAction("Delete for me", isDanger = true) {
+        viewModelScope.launch {
+            try {
+                withWorkspace { it.submit(WorkspaceCommand.ManageMessage(WorkspaceCommand.MessageAction.Delete(target.id, WorkspaceCommand.DeleteScope.FOR_ME))) }
+                dispatch(WorkspaceEvent.DeleteLocalMessage(c.id, target.id))
+                _state.update { it.copy(selectedMessageIndex = null) }
+                scheduleRemoteRefresh()
+                showToast("Message deleted for you")
+            } catch (e: Exception) {
+                showToast(errorMessage(e, "Couldn’t delete message"))
+            }
+        }
+    }
+    val actions = when {
+        c.isSupport -> listOf(
+            SheetAction("Delete message", isDanger = true) {
+                viewModelScope.launch {
+                    try {
+                        withWorkspace { it.submit(WorkspaceCommand.ManageMessage(WorkspaceCommand.MessageAction.Delete(target.id, WorkspaceCommand.DeleteScope.SUPPORT))) }
+                        dispatch(WorkspaceEvent.DeleteLocalMessage(c.id, target.id))
+                        _state.update { it.copy(selectedMessageIndex = null) }
+                        refreshSupportThread()
+                        showToast("Message deleted")
+                    } catch (e: Exception) {
+                        showToast(errorMessage(e, "Couldn’t delete message"))
+                    }
+                }
+            },
+        )
+        // Only the sender may delete a message for everyone; other people's
+        // messages can only be removed from this device.
+        target.isMe -> listOf(
+            SheetAction("Delete for everyone", isDanger = true) {
+                viewModelScope.launch {
+                    try {
+                        withWorkspace { it.submit(WorkspaceCommand.ManageMessage(WorkspaceCommand.MessageAction.Delete(target.id, WorkspaceCommand.DeleteScope.FOR_EVERYONE))) }
+                        dispatch(WorkspaceEvent.DeleteLocalMessage(c.id, target.id))
+                        _state.update { it.copy(selectedMessageIndex = null) }
+                        scheduleRemoteRefresh()
+                        showToast("Message deleted for everyone")
+                    } catch (e: Exception) {
+                        showToast(errorMessage(e, "Couldn’t delete message"))
+                    }
+                }
+            },
+            deleteForMe,
+            SheetAction("Cancel") {},
+        )
+        else -> listOf(deleteForMe, SheetAction("Cancel") {})
+    }
+    openActionSheet(title = "Delete this message?", actions = actions)
+    }
+
+internal fun BunchViewModel.sendMessageImpl(
+    text: String,
+    chatIdOverride: String? = null,
+    forwarded: Boolean = false,
+    file: FileAttachment? = null,
+    poll: PollData? = null,
+    sharedContact: SharedContactData? = null,
+    ) {
+    val targetId = chatIdOverride ?: _state.value.activeChatId ?: return
+    val c = _state.value.chats.firstOrNull { it.id == targetId } ?: return
+    val bytes = if (file != null) readUriBytes(file.uriString) else null
+    val msg = ChatMessage(
+        isMe = true,
+        text = text,
+        time = "", // Stamped by the Workspace reconciler.
+        status = MsgStatus.PENDING,
+        quote = if (forwarded) null else _state.value.replyQuote,
+        forwarded = forwarded,
+        file = file,
+        poll = poll,
+        sharedContact = sharedContact,
+    )
+    dispatch(
+        WorkspaceEvent.LocalMessageSent(
+            PendingSend(
+                message = msg,
+                chatId = targetId,
+                attachmentBytes = bytes,
+                nameToUserId = workspace.nameToUserId,
+                isSupport = c.isSupport,
+            ),
+        ),
+    )
+    val sent = workspace.pendingSends.lastOrNull { it.message.id == msg.id }?.message ?: msg
+    bytes?.let { remoteAttachmentBytes[sent.id] = it }
+    _state.update { s ->
+        s.copy(
+            replyQuote = null,
+            selectedMessageIndex = null,
+            chatSearchQuery = "",
+            lastSentMessageId = sent.id,
+        )
+    }
+    drainPendingSends()
+    }
+
+internal fun BunchViewModel.sendPollImpl(poll: PollData) {
+    sendMessage(text = "Poll: ${poll.question}", poll = poll)
+    }
+
+internal fun BunchViewModel.votePollImpl(msgIndex: Int, optionId: String) {
+    val c = _state.value.activeChat?.takeUnless { it.isSupport } ?: return
+    val history = c.history?.toMutableList() ?: return
+    val msg = history.getOrNull(msgIndex) ?: return
+    val poll = msg.poll ?: return
+    val me = _state.value.meName
+
+    val alreadyVotedThis = poll.options.any { it.id == optionId && me in it.voters }
+    val alreadyVotedAny = poll.options.any { me in it.voters }
+
+    if (!poll.allowRevote && !poll.allowMultiple && alreadyVotedAny && !alreadyVotedThis) {
+        showToast("Revoting is turned off for this poll")
+        return
+    }
+    if (!poll.allowRevote && alreadyVotedThis) {
+        showToast("Your vote is locked")
+        return
+    }
+
+    val updatedOptions = poll.options.map { opt ->
+        val hasMe = me in opt.voters
+        when {
+            opt.id == optionId && hasMe -> opt.copy(voters = opt.voters - me)
+            opt.id == optionId && !hasMe -> opt.copy(voters = opt.voters + me)
+            !poll.allowMultiple && hasMe -> opt.copy(voters = opt.voters - me)
+            else -> opt
+        }
+    }
+    history[msgIndex] = msg.copy(poll = poll.copy(options = updatedOptions))
+    _state.update { s ->
+        s.copy(chats = s.chats.map { if (it.id == c.id) it.copy(history = history) else it })
+    }
+    remoteCall(refresh = true) { it.submit(WorkspaceCommand.ManageMessage(WorkspaceCommand.MessageAction.VotePoll(msg.id, optionId))) }
+    }
+
+internal fun BunchViewModel.sendSharedContactImpl(contact: SharedContactData) {
+    sendMessage(text = "Contact: ${contact.name}", sharedContact = contact)
+    }
+
+internal fun BunchViewModel.attachFileUriImpl(uri: Uri) {
+    val resolver = getApplication<Application>().contentResolver
+    try {
+        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    } catch (_: Exception) {
+    }
+    var fileName = "attachment"
+    var fileSize = 1024L
+    try {
+        resolver.query(uri, null, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (nameIdx >= 0) fileName = cursor.getString(nameIdx) ?: fileName
+                if (sizeIdx >= 0) fileSize = cursor.getLong(sizeIdx)
+            }
+        }
+    } catch (_: Exception) {
+    }
+    val mimeType = try {
+        resolver.getType(uri) ?: "*/*"
+    } catch (_: Exception) {
+        "*/*"
+    }
+    val lowerName = fileName.lowercase(Locale.US)
+    val isImage = mimeType.startsWith("image/") ||
+        listOf(".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic").any { lowerName.endsWith(it) }
+    val isVideo = mimeType.startsWith("video/") ||
+        listOf(".mp4", ".mov", ".mkv", ".webm", ".avi").any { lowerName.endsWith(it) }
+    val sizeLabel = BunchFormatting.fileSizeLabel(fileSize)
+    val uriString = uri.toString()
+
+    val entry = RecentFileEntry(
+        name = fileName,
+        size = sizeLabel,
+        uriString = uriString,
+        mimeType = mimeType,
+    )
+    store.addRecentFile(entry)
+    _state.update { it.copy(recentFiles = store.loadRecentFiles()) }
+
+    sendMessage(
+        text = fileName,
+        file = FileAttachment(
+            size = sizeLabel,
+            uriString = uriString,
+            fileName = fileName,
+            mimeType = mimeType,
+            isImage = isImage,
+            isVideo = isVideo,
+        ),
+    )
+    }
+
+internal fun BunchViewModel.attachRecentFileImpl(entry: RecentFileEntry) {
+    store.addRecentFile(entry.copy(timestampMs = System.currentTimeMillis()))
+    _state.update { it.copy(recentFiles = store.loadRecentFiles()) }
+    sendMessage(
+        text = entry.name,
+        file = FileAttachment(
+            size = entry.size,
+            uriString = entry.uriString,
+            fileName = entry.name,
+            mimeType = entry.mimeType,
+            isImage = entry.isImage,
+            isVideo = entry.isVideo,
+        ),
+    )
+    }
+
+internal fun BunchViewModel.unblockActiveChatImpl() {
+    val c = _state.value.activeChat ?: return
+    _state.update { s ->
+        s.copy(
+            blockedNames = s.blockedNames - c.name,
+            chats = s.chats.map { if (it.id == c.id) it.copy(isBlocked = false) else it },
+        )
+    }
+    syncBlockedNames()
+    }

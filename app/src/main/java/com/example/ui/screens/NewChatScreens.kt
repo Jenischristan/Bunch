@@ -30,26 +30,21 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +61,10 @@ import com.example.ui.theme.BunchTheme
 import com.example.ui.theme.HankenGrotesk
 import java.util.Calendar
 import java.util.Locale
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
+
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -223,6 +222,11 @@ fun NewChatOverlayScreen(
                                 label = "New contact",
                                 onClick = { vm.setNewChatRoute(NewChatRoute.Contact) },
                             )
+                            NxActionRow(
+                                icon = BunchIcons.Chat3Fill,
+                                label = "Message yourself",
+                                onClick = { vm.openSelfChat() },
+                            )
                         }
                         Text(
                             text = "Contacts",
@@ -339,17 +343,53 @@ fun NewChatOverlayScreen(
 
                     is NewChatRoute.GroupName -> {
                         var groupName by remember { mutableStateOf("") }
+                        var desc by remember { mutableStateOf("") }
+                        var photoUri by remember { mutableStateOf<String?>(null) }
+                        val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                            if (uri != null) photoUri = uri.toString()
+                        }
                         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .size(88.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.fill)
+                                    .clickable {
+                                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (photoUri != null) {
+                                    AsyncImage(
+                                        model = photoUri,
+                                        contentDescription = "Group photo",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    Text(
+                                        text = "Add photo",
+                                        color = colors.ink,
+                                        fontFamily = HankenGrotesk,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.5.sp,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
                             NxField("Group name", groupName, { if (it.length <= 40) groupName = it })
+                            NxField("Description (optional)", desc, { if (it.length <= 140) desc = it })
                             Text(
-                                text = state.newChatSelectedPeople.joinToString(", "),
+                                text = "Members: " + state.newChatSelectedPeople.joinToString(", "),
                                 color = colors.soft,
                                 fontFamily = HankenGrotesk,
                                 fontSize = 14.sp,
                                 modifier = Modifier.padding(bottom = 14.dp),
                             )
                             NxPrimaryButton("Create group") {
-                                vm.createGroup(groupName)
+                                vm.createGroup(groupName, desc, photoUri)
                             }
                         }
                     }
@@ -516,14 +556,13 @@ fun NewChatOverlayScreen(
                     }
 
                     is NewChatRoute.EditMe -> {
-                        val acct = remember { vm.getCurrentAccount() }
-                        val parts = (acct?.name ?: state.meName).split(" ")
-                        var first by remember { mutableStateOf(acct?.first ?: parts.firstOrNull().orEmpty()) }
-                        var last by remember { mutableStateOf(acct?.last ?: parts.drop(1).joinToString(" ")) }
-                        var uname by remember { mutableStateOf(acct?.uname ?: state.settings.uname) }
-                        var bio by remember { mutableStateOf(acct?.bio ?: state.personInfo[state.meName]?.bio.orEmpty()) }
-                        var dob by remember { mutableStateOf(acct?.dob ?: "2005-06-02") }
-                        var photoUri by remember { mutableStateOf(acct?.photoUri ?: state.mePhoto) }
+                        val parts = state.meName.split(" ")
+                        var first by remember { mutableStateOf(state.meFirst.ifBlank { parts.firstOrNull().orEmpty() }) }
+                        var last by remember { mutableStateOf(state.meLast.ifBlank { parts.drop(1).joinToString(" ") }) }
+                        var uname by remember { mutableStateOf(state.settings.uname) }
+                        var bio by remember { mutableStateOf(state.personInfo[state.meName]?.bio.orEmpty()) }
+                        var dob by remember { mutableStateOf(state.meDob) }
+                        var photoUri by remember { mutableStateOf(state.mePhoto) }
                         val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
                             if (uri != null) photoUri = uri.toString()
                         }
@@ -604,109 +643,5 @@ fun NewChatOverlayScreen(
                 Spacer(modifier = Modifier.height(60.dp))
             }
         }
-    }
-}
-
-@Composable
-private fun NxActionRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit,
-) {
-    val colors = BunchTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 68.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(colors.fill),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = colors.hot,
-                modifier = Modifier.size(24.dp),
-            )
-        }
-        Text(
-            text = label,
-            color = colors.ink,
-            fontFamily = HankenGrotesk,
-            fontWeight = FontWeight.Medium,
-            fontSize = 16.sp,
-        )
-    }
-}
-
-@Composable
-private fun NxField(
-    label: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = BunchTheme.colors
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(bottom = 10.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(colors.fill)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    ) {
-        Text(
-            text = label,
-            color = colors.soft,
-            fontFamily = HankenGrotesk,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.5.sp,
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            cursorBrush = SolidColor(colors.hot),
-            textStyle = TextStyle(
-                color = colors.ink,
-                fontFamily = HankenGrotesk,
-                fontSize = 16.sp,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 28.dp),
-        )
-    }
-}
-
-@Composable
-private fun NxPrimaryButton(label: String, onClick: () -> Unit) {
-    val colors = BunchTheme.colors
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .clip(CircleShape)
-            .background(colors.hot)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            color = colors.bg,
-            fontFamily = HankenGrotesk,
-            fontWeight = FontWeight.Bold,
-            fontSize = 16.sp,
-        )
     }
 }

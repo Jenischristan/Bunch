@@ -6,23 +6,13 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-enum class MsgStatus { SENT, DELIVERED, READ }
+const val DELETED_MESSAGE_TEXT = "This message was deleted"
+
+enum class MsgStatus { PENDING, SENT, DELIVERED, READ }
 
 enum class MainTab { CHATS, GROUPS, SETTINGS, PROFILE, FAVOURITES }
 
 enum class PreviewMode { NORMAL, LOADING, ERROR, EMPTY }
-
-enum class ThemeMode(val label: String) {
-    SYSTEM("System"),
-    LIGHT("Light"),
-    DARK("Dark"),
-}
-
-enum class FontScaleOpt(val label: String, val multiplier: Float) {
-    SMALL("Small", 0.88f),
-    MEDIUM("Medium", 1.0f),
-    LARGE("Large", 1.18f),
-}
 
 @Immutable
 data class FileAttachment(
@@ -72,7 +62,9 @@ data class RecentFileEntry(
         listOf(".mp4", ".mov", ".mkv", ".webm", ".avi").any { name.lowercase().endsWith(it) }
 }
 
-@Immutable
+// No @Immutable: ChatMessage is a lazy-layout item model with nested poll/reaction
+// collections. Under Strong Skipping Mode, reference equality (===) avoids O(N)
+// structural comparisons of full message bodies while scrolling.
 data class ChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val dateHeader: String? = null,
@@ -89,6 +81,9 @@ data class ChatMessage(
     val sharedContact: SharedContactData? = null,
     val reactions: Map<String, Int> = emptyMap(),
     val myReaction: String? = null,
+    val isSecurityAlert: Boolean = false,
+    val isSystem: Boolean = false,
+    val isDeleted: Boolean = false,
 )
 
 @Immutable
@@ -97,7 +92,9 @@ data class GroupMember(
     val isAdmin: Boolean,
 )
 
-@Immutable
+// No @Immutable: ChatItem carries the entire chat history (List<ChatMessage>) and
+// feeds MainShellScreen's LazyColumn. @Immutable would force recursive O(N)
+// .equals() over every message on each recomposition pass during scrolling.
 data class ChatItem(
     val id: String,
     val name: String,
@@ -112,6 +109,7 @@ data class ChatItem(
     val isFav: Boolean = false,
     val isPinned: Boolean = false,
     val isOnline: Boolean = false,
+    val lastSeen: String? = null,
     val isMuted: Boolean = false,
     val isBlocked: Boolean = false,
     val members: List<GroupMember> = emptyList(),
@@ -131,21 +129,7 @@ data class PersonInfo(
 data class DeviceEntry(
     val name: String,
     val subtitle: String,
-)
-
-@Immutable
-data class AccountRecord(
-    val phone: String,
-    val salt: String,
-    val first: String,
-    val last: String,
-    val name: String,
-    val uname: String,
-    val dob: String,
-    val bio: String,
-    val photoUri: String? = null,
-    val passwordHash: String,
-    val recoveryHash: String? = null,
+    val isCurrent: Boolean = false,
 )
 
 @Immutable
@@ -213,7 +197,7 @@ sealed interface DialogState {
         val title: String,
         val fields: List<FormFieldSpec>,
         val submitLabel: String,
-        val onSubmit: (List<String>) -> String?, // returns error toast or null on success
+        val onSubmit: suspend (List<String>) -> String?, // returns error message or null on success
     ) : DialogState
 }
 
@@ -228,6 +212,13 @@ enum class OnboardingStep(val dot: Int) {
 }
 
 object BunchFormatting {
+    private val PHOTO_PATH_REGEX = Regex("^\\d{4}/\\d{2}/\\d{2}/.*")
+    private val TIME_24_REGEX = Regex("^(\\d{1,2}):(\\d\\d)$")
+    private val UNSAFE_NAME_REGEX = Regex("[<>&\"'`]")
+    private val USERNAME_REGEX = Regex("[^a-z0-9_]")
+    private val RECOVERY_CODE_REGEX = Regex("[^A-Z0-9]")
+    private val CLEAN_URL_REGEX = Regex("^https?://(www\\.)?")
+
     fun px(pathOrUri: String): String = when {
         pathOrUri.isBlank() -> ""
         pathOrUri.startsWith("http") ||
@@ -235,11 +226,16 @@ object BunchFormatting {
             pathOrUri.startsWith("file:") ||
             pathOrUri.startsWith("data:") ||
             pathOrUri == "support" -> pathOrUri
-        else -> "https://cdn.pixabay.com/photo/$pathOrUri.jpg"
+        PHOTO_PATH_REGEX.matches(pathOrUri) ->
+            "https://cdn.pixabay.com/photo/$pathOrUri.jpg"
+        else -> {
+            val base = com.example.data.remote.SupabaseConfig.url.trimEnd('/')
+            if (base.isEmpty()) "" else "$base/storage/v1/object/public/avatars/${pathOrUri.trimStart('/')}"
+        }
     }
 
     fun formatTime12(raw: String): String {
-        val match = Regex("^(\\d{1,2}):(\\d\\d)$").matchEntire(raw.trim()) ?: return raw
+        val match = TIME_24_REGEX.matchEntire(raw.trim()) ?: return raw
         val h = match.groupValues[1].toIntOrNull() ?: return raw
         val m = match.groupValues[2]
         val h12 = if (h % 12 == 0) 12 else h % 12
@@ -252,18 +248,18 @@ object BunchFormatting {
     }
 
     fun sanitizeName(input: String): String {
-        return input.replace(Regex("[<>&\"'`]"), "").trim()
+        return input.replace(UNSAFE_NAME_REGEX, "").trim()
     }
 
     fun formatUsername(name: String, overrideUname: String?): String {
         val raw = (overrideUname?.takeIf { it.isNotBlank() } ?: name)
             .lowercase(Locale.US)
-            .replace(Regex("[^a-z0-9_]"), "")
+            .replace(USERNAME_REGEX, "")
         return "@$raw"
     }
 
     fun formatRecoveryCode(code: String): String {
-        val clean = code.uppercase(Locale.US).replace(Regex("[^A-Z0-9]"), "")
+        val clean = code.uppercase(Locale.US).replace(RECOVERY_CODE_REGEX, "")
         return if (clean.length >= 10) "${clean.substring(0, 5)}-${clean.substring(5, 10)}" else clean
     }
 
@@ -291,6 +287,6 @@ object BunchFormatting {
     }
 
     fun cleanUrlDisplay(url: String): String {
-        return url.replaceFirst(Regex("^https?://(www\\.)?"), "")
+        return url.replaceFirst(CLEAN_URL_REGEX, "")
     }
 }

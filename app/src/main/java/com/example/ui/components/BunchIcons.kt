@@ -6,6 +6,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * Exact MingCute icons copied verbatim from the reference HTML (Apache License 2.0).
@@ -121,6 +123,13 @@ object BunchIcons {
         mingCute(
             "check-line",
             "M9.171 16.072L19.778 5.465c.409-.359 1.01-.404 1.414 0c.404.405.359 1.005 0 1.415L9.878 18.193c-.204.179-.429.293-.707.293s-.503-.114-.707-.293l-5.657-5.657c-.297-.339-.393-.8-.159-1.207c.34-.588 1.092-.629 1.574-.207Z"
+        )
+    }
+
+    val TimeLine by lazy {
+        mingCute(
+            "time-line",
+            "M12.25 1.75c-5.799 0-10.5 4.701-10.5 10.5s4.701 10.5 10.5 10.5 10.5-4.701 10.5-10.5-4.701-10.5-10.5-10.5M12 22.75c-5.937 0-10.75-4.813-10.75-10.75S6.063 1.25 12 1.25s10.75 4.813 10.75 10.75S17.937 22.75 12 22.75m.75-16v5.189l3.905 3.906a1 1 0 0 1-1.414 1.414l-4.441-4.441A1 1 0 0 1 10 12.439V6.75a1 1 0 0 1 2.75 0",
         )
     }
 

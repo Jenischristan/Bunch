@@ -5,7 +5,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -35,12 +34,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -55,7 +58,6 @@ import com.example.ui.components.BunchKittyMascot
 import com.example.ui.theme.BricolageGrotesque
 import com.example.ui.theme.BunchTheme
 import com.example.ui.theme.HankenGrotesk
-import com.example.ui.theme.LagoonTop
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -103,6 +105,8 @@ fun AppLockScreen(
         AppLockMode.DISABLE_VERIFY -> "Enter PIN to turn off"
     }
 
+    val currentSubmitPin by rememberUpdatedState(onSubmitPin)
+
     val subtitle = when (mode) {
         AppLockMode.UNLOCK -> "Enter your PIN to continue"
         AppLockMode.SETUP_CREATE -> "You’ll use this PIN whenever Bunch locks"
@@ -123,7 +127,7 @@ fun AppLockScreen(
     LaunchedEffect(digits, mode) {
         if (digits.length == 4) {
             delay(90)
-            onSubmitPin(digits)
+            currentSubmitPin(digits)
         }
     }
 
@@ -259,9 +263,19 @@ fun AppLockScreen(
                     Box(
                         modifier = Modifier
                             .size(16.dp)
-                            .clip(CircleShape)
-                            .background(dotColor)
-                            .border(2.dp, borderColor, CircleShape),
+                            .drawWithCache {
+                                val strokeWidth = 2.dp.toPx()
+                                val radius = (minOf(size.width, size.height) - strokeWidth) / 2f
+                                onDrawBehind {
+                                    // Animated colors are read in Draw, avoiding per-frame recomposition.
+                                    drawCircle(color = dotColor, radius = radius + strokeWidth / 2f)
+                                    drawCircle(
+                                        color = borderColor,
+                                        radius = radius,
+                                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                                    )
+                                }
+                            },
                     )
                 }
             }

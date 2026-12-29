@@ -1,0 +1,734 @@
+package com.example.data.remote
+
+import com.example.data.formatDateHeader
+import com.example.data.formatTime24
+import com.example.workspace.WorkspaceCommand
+import com.example.workspace.WorkspaceEvent
+import com.example.workspace.WorkspaceGateway
+import com.example.workspace.WorkspaceResult
+import com.example.workspace.WorkspaceSnapshot
+import com.example.workspace.WorkspaceSyncResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import com.example.data.ChatMessage
+import com.example.data.MsgStatus
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.providers.builtin.Phone
+import io.github.jan.supabase.auth.status.SessionStatus
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.postgrest.rpc
+import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.postgresChangeFlow
+import io.github.jan.supabase.realtime.realtime
+import io.github.jan.supabase.storage.storage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import java.util.UUID
+import java.time.Instant
+import kotlin.time.Duration.Companion.seconds
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
+
+
+internal data class Ten<A, B, C, D, E, F, G, H, I, J>(
+    val a: A, val b: B, val c: C, val d: D, val e: E, val f: F, val g: G, val h: H, val i: I, val j: J,
+)
+
+internal const val ATTACHMENT_BUCKET = "chat-attachments"
+internal const val AVATAR_BUCKET = "avatars"
+
+fun normalizePhoneE164(displayPhone: String): String = "+" + displayPhone.replace(Regex("\\D"), "")
+
+/** Thin, suspendable gateway to Supabase Auth / Postgrest / Storage / Realtime. */
+class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGateway {
+
+    override suspend fun awaitSession(): String? {
+        awaitAuth()
+        return currentUserId()
+    }
+
+    override suspend fun loadSupportHistory(): List<ChatMessage> = loadSupportMessages()
+
+    override suspend fun syncWorkspace(deviceKey: String?): WorkspaceSyncResult = coroutineScope {
+        val snapshot = async { loadWorkspace(deviceKey) }
+        val history = async {
+            try {
+                loadSupportHistory()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+        WorkspaceSyncResult(snapshot.await(), history.await())
+    }
+
+    override fun observeEvents(userIdToName: () -> Map<String, String>): Flow<WorkspaceEvent> = channelFlow {
+        subscribeChanges(this) { action ->
+            val event = RealtimeWorkspaceDecoder.decode(
+                action, null, currentUserId(), userIdToName(), System.currentTimeMillis(),
+            )
+            send(event ?: WorkspaceEvent.RefreshRequested)
+        }
+        awaitCancellation()
+    }
+
+    override suspend fun submit(command: WorkspaceCommand): WorkspaceResult? = applyCommand(command)
+
+
+    suspend fun awaitAuth() {
+        val auth = client.auth
+        auth.awaitInitialization()
+        // The access token is short-lived (1 hour in local dev). After a cold start with an
+        // expired token a single failed refresh must never be treated as a sign-out.
+        val margin = 60.seconds
+        repeat(4) { attempt ->
+            val status = auth.sessionStatus.value
+            if (status is SessionStatus.NotAuthenticated && status.isSignOut) return
+            if (auth.currentSessionOrNull() == null) {
+                runCatching { auth.loadFromStorage(true) }
+            }
+            val session = auth.currentSessionOrNull()
+            if (session == null) {
+                if (attempt < 3) kotlinx.coroutines.delay(350L * (attempt + 1))
+                return@repeat
+            }
+            val freshEnough = session.expiresAt > kotlin.time.Clock.System.now() + margin
+            if (freshEnough && status !is SessionStatus.RefreshFailure) {
+                runCatching { auth.startAutoRefreshForCurrentSession() }
+                return
+            }
+            runCatching { auth.refreshCurrentSession() }
+            val refreshed = auth.currentSessionOrNull()
+            if (refreshed != null && refreshed.expiresAt > kotlin.time.Clock.System.now() + margin) {
+                runCatching { auth.startAutoRefreshForCurrentSession() }
+                return
+            }
+            if (attempt < 3) kotlinx.coroutines.delay(350L * (attempt + 1))
+        }
+        if (auth.currentSessionOrNull() != null) {
+            runCatching { auth.startAutoRefreshForCurrentSession() }
+        }
+    }
+
+    override suspend fun isSessionValid(): Boolean {
+        if (currentUserId() == null) return false
+        return try {
+            client.auth.retrieveUserForCurrentSession(updateSession = false)
+            true
+        } catch (_: Exception) {
+            // The session was revoked on the server (e.g. removed from Manage devices).
+            runCatching { client.auth.clearSession() }
+            runCatching { client.realtime.disconnect() }
+            false
+        }
+    }
+
+    override fun currentUserId(): String? = client.auth.currentUserOrNull()?.id
+
+    suspend fun updatePresence(online: Boolean, deviceKey: String? = null) {
+        if (currentUserId() == null) return
+        client.postgrest.rpc("update_presence", buildJsonObject {
+            put("p_online", online)
+            if (deviceKey != null) put("p_device_key", deviceKey)
+        })
+    }
+
+    suspend fun registerDevice(deviceKey: String, name: String, subtitle: String) {
+        if (currentUserId() == null) return
+        client.postgrest.rpc("register_device", buildJsonObject {
+            put("p_device_key", deviceKey)
+            put("p_name", name)
+            put("p_subtitle", subtitle)
+        })
+    }
+
+    suspend fun markChatDelivered(chatId: String) {
+        if (currentUserId() == null) return
+        client.postgrest.rpc("mark_chat_delivered", buildJsonObject { put("p_chat_id", chatId) })
+    }
+
+    suspend fun signUp(
+        phoneDisplay: String,
+        password: String,
+        meta: Map<String, String>,
+    ): String {
+        val data = buildJsonObject { meta.forEach { (k, v) -> put(k, v) } }
+        val result = client.auth.signUpWith(Phone) {
+            phone = normalizePhoneE164(phoneDisplay)
+            this.password = password
+            this.data = data
+        }
+        return result?.id ?: currentUserId() ?: error("Sign up did not return a user")
+    }
+
+    suspend fun signIn(phoneDisplay: String, password: String) {
+        client.auth.signInWith(Phone) {
+            phone = normalizePhoneE164(phoneDisplay)
+            this.password = password
+        }
+    }
+
+    suspend fun signOut() {
+        // Clear presence while the auth session is still valid so the account
+        // goes offline immediately instead of waiting for the staleness window.
+        runCatching { updatePresence(false) }
+        try {
+            client.auth.signOut()
+        } catch (_: Exception) {
+        }
+        try {
+            client.realtime.disconnect()
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun checkPhoneRegistered(phoneDisplay: String): Boolean =
+        client.postgrest.rpc(
+            "check_phone_registered",
+            buildJsonObject { put("p_phone", normalizePhoneE164(phoneDisplay)) },
+        ).decodeAs<Boolean>()
+
+    suspend fun isUsernameAvailable(username: String): Boolean =
+        client.postgrest.rpc(
+            "username_available",
+            buildJsonObject { put("p_username", username.trim().lowercase()) },
+        ).decodeAs<Boolean>()
+
+    suspend fun lookupProfile(query: String): ProfileLookupDto? =
+        client.postgrest.rpc(
+            "lookup_profile",
+            buildJsonObject { put("p_query", query) },
+        ).decodeSingleOrNull<ProfileLookupDto>()
+
+    suspend fun redeemRecoveryCode(phoneDisplay: String, code: String, newPassword: String): String =
+        client.postgrest.rpc(
+            "redeem_recovery_code",
+            buildJsonObject {
+                put("p_phone", normalizePhoneE164(phoneDisplay))
+                put("p_code", code)
+                put("p_new_password", newPassword)
+            },
+        ).decodeAs<String>()
+
+    suspend fun rotateRecoveryCode(): String =
+        client.postgrest.rpc("rotate_recovery_code", JsonObject(emptyMap())).decodeAs<String>()
+
+    suspend fun changePassword(currentPassword: String, newPassword: String) {
+        val phone = client.auth.currentUserOrNull()?.phone
+            ?: error("Current phone is unavailable")
+        client.auth.signInWith(Phone) {
+            this.phone = normalizePhoneE164(phone)
+            password = currentPassword
+        }
+        client.auth.updateUser { password = newPassword }
+    }
+
+    suspend fun changePhone(newPhoneDisplay: String) {
+        client.postgrest.rpc(
+            "change_my_phone",
+            buildJsonObject { put("p_phone_display", newPhoneDisplay) },
+        )
+        client.auth.refreshCurrentSession()
+    }
+
+    suspend fun deleteMyAccount() {
+        client.postgrest.rpc("delete_my_account", JsonObject(emptyMap()))
+        signOut()
+    }
+
+    suspend fun loadWorkspace(currentDeviceKey: String? = null): WorkspaceSnapshot {
+        val meId = currentUserId() ?: error("Not signed in to Supabase")
+        // Run independent PostgREST queries concurrently: over the internet this
+        // turns ~9 sequential round trips into a single round trip.
+        val tenth = kotlinx.coroutines.coroutineScope {
+                val profilesDeferred = async { client.postgrest["visible_profiles"].select().decodeList<ProfileDto>() }
+                val chatsDeferred = async { client.postgrest["chats"].select().decodeList<ChatDto>() }
+                val membersDeferred = async { client.postgrest["chat_members"].select().decodeList<ChatMemberDto>() }
+                val messagesDeferred = async {
+                    client.postgrest["messages"].select { order("created_at", Order.ASCENDING) }
+                        .decodeList<MessageDto>()
+                }
+                val reactionsDeferred = async { client.postgrest["message_reactions"].select().decodeList<ReactionDto>() }
+                val contactsDeferred = async { client.postgrest["contacts"].select().decodeList<ContactDto>() }
+                val settingsDeferred = async {
+                    client.postgrest["user_settings"].select { filter { eq("user_id", meId) } }
+                        .decodeSingleOrNull<SettingsDto>()
+                }
+                val devicesDeferred = async { client.postgrest["user_devices"].select().decodeList<DeviceDto>() }
+                val blocksDeferred = async { client.postgrest["user_blocks"].select().decodeList<BlockDto>() }
+                val presenceDeferred = async { client.postgrest["user_presence"].select().decodeList<PresenceDto>() }
+                val deletedDeferred = async {
+                    runCatching {
+                        client.postgrest["deleted_messages"].select {
+                            filter { eq("user_id", meId) }
+                        }.decodeList<DeletedMessageDto>().map { it.message_id }.toSet()
+                    }.getOrDefault(emptySet())
+                }
+                Ten(
+                    profilesDeferred.await(),
+                    chatsDeferred.await(),
+                    membersDeferred.await(),
+                    messagesDeferred.await(),
+                    reactionsDeferred.await(),
+                    contactsDeferred.await(),
+                    settingsDeferred.await(),
+                    devicesDeferred.await(),
+                    blocksDeferred.await(),
+                    presenceDeferred.await() to deletedDeferred.await(),
+                )
+            }
+        val (profiles, chats, members, messages, reactions, contacts, settingsRow, devices, blocks, presenceAndDeleted) = tenth
+        val (presence, deletedForMe) = presenceAndDeleted
+
+        // Hydrate signed URLs for attachments saved by other clients (missing uriString).
+        val paths = messages.mapNotNull { m ->
+            RemoteJson.storagePath(m.file).takeIf { path ->
+                path != null && RemoteJson.decodeFile(m.file)?.uriString.isNullOrBlank()
+            }
+        }.distinct().take(20)
+        val urlByPath = if (paths.isNotEmpty()) {
+            runCatching {
+                client.storage[ATTACHMENT_BUCKET]
+                    .createSignedUrls((30 * 24 * 3600).seconds, paths)
+                    .associate { it.path to it.signedURL }
+            }.getOrDefault(emptyMap())
+        } else emptyMap()
+        val hydratedMessages = messages.map { m ->
+            val p = RemoteJson.storagePath(m.file)
+            val url = p?.let { urlByPath[it] }
+            if (url != null) m.copy(file = RemoteJson.withSignedUrl(m.file, url)) else m
+        }
+
+        return RemoteWorkspaceMapper.map(
+            meId = meId,
+            profiles = profiles,
+            chats = chats,
+            members = members,
+            messages = hydratedMessages,
+            reactions = reactions,
+            contacts = contacts,
+            settingsRow = settingsRow,
+            devices = devices,
+            blocks = blocks,
+            presence = presence,
+            hiddenMessageIds = deletedForMe,
+            currentDeviceKey = currentDeviceKey,
+        )
+    }
+
+    @kotlinx.serialization.Serializable
+    private data class DeletedMessageDto(val message_id: String)
+
+    @kotlinx.serialization.Serializable
+    private data class SupportMessageDto(
+        val id: String,
+        val user_id: String,
+        val thread: String = "support",
+        val body: String = "",
+        val meta: JsonObject? = null,
+        val created_at: String = "",
+    )
+
+    private fun supportMessageToUi(dto: SupportMessageDto, dateHeader: String? = null): ChatMessage {
+        val ms = parseTimestamp(dto.created_at) ?: System.currentTimeMillis()
+        return ChatMessage(
+            id = dto.id,
+            dateHeader = dateHeader,
+            isMe = dto.meta?.get("kind")?.jsonPrimitive?.content != "new_device_login",
+            sender = if (dto.meta?.get("kind")?.jsonPrimitive?.content == "new_device_login") "Bunch" else "",
+            text = dto.body,
+            time = formatTime24(ms),
+            status = MsgStatus.SENT,
+            isSecurityAlert = dto.meta?.get("kind")?.jsonPrimitive?.content == "new_device_login",
+        )
+    }
+
+    suspend fun loadSupportMessages(): List<ChatMessage> {
+        val meId = currentUserId() ?: error("Not signed in to Supabase")
+        val rows = client.postgrest["support_messages"].select {
+            filter { eq("user_id", meId); eq("thread", "support") }
+            order("created_at", Order.ASCENDING)
+        }.decodeList<SupportMessageDto>()
+        var prevHeader: String? = null
+        return rows.map { row ->
+            val header = parseTimestamp(row.created_at)?.let { formatDateHeader(it) }
+            val ui = supportMessageToUi(row, if (header != prevHeader) header else null)
+            prevHeader = header
+            ui
+        }
+    }
+
+    suspend fun sendSupportMessage(
+        text: String,
+        thread: String = "support",
+        meta: JsonObject? = null,
+    ): ChatMessage {
+        val meId = currentUserId() ?: error("Not signed in to Supabase")
+        val id = UUID.randomUUID().toString()
+        val createdAt = Instant.now().toString()
+        client.postgrest["support_messages"].insert(
+            buildJsonObject {
+                put("id", id)
+                put("user_id", meId)
+                put("thread", thread)
+                put("body", text)
+                if (meta != null) put("meta", meta)
+                put("created_at", createdAt)
+            },
+        )
+        return supportMessageToUi(SupportMessageDto(id, meId, thread, text, meta, createdAt))
+    }
+
+    suspend fun deleteSupportMessage(messageId: String) {
+        client.postgrest["support_messages"].delete {
+            filter { eq("id", messageId) }
+            filter { eq("user_id", currentUserId().orEmpty()) }
+        }
+    }
+
+    suspend fun updateProfile(updates: Map<String, String?>) {
+        val body = buildJsonObject {
+            updates.forEach { (k, v) -> if (v == null) put(k, kotlinx.serialization.json.JsonNull) else put(k, v) }
+        }
+        client.postgrest.rpc("update_my_profile", buildJsonObject { put("p_updates", body) })
+    }
+
+    suspend fun updateSettings(updates: Map<String, kotlinx.serialization.json.JsonElement>) {
+        client.postgrest["user_settings"].upsert(
+            listOf(
+                buildJsonObject {
+                    put("user_id", currentUserId().orEmpty())
+                    updates.forEach { (k, v) -> put(k, v) }
+                },
+            ),
+        )
+    }
+
+    suspend fun saveContact(contact: ContactDto) {
+        client.postgrest["contacts"].upsert(contact) {
+            onConflict = "id"
+        }
+    }
+
+    suspend fun updateContactName(contactId: String, displayName: String) {
+        client.postgrest["contacts"].update(
+            body = buildJsonObject { put("display_name", displayName) },
+        ) {
+            filter { eq("id", contactId) }
+        }
+    }
+
+    suspend fun updateContactDisplayName(oldName: String, newName: String) {
+        val meId = currentUserId() ?: return
+        client.postgrest["contacts"].update(
+            body = buildJsonObject { put("display_name", newName) },
+        ) {
+            filter { eq("owner_id", meId) }
+            filter { eq("display_name", oldName) }
+        }
+    }
+
+    suspend fun deleteContact(contactId: String) {
+        client.postgrest["contacts"].delete {
+            filter { eq("id", contactId) }
+        }
+    }
+
+    suspend fun replaceBlockedNames(names: List<String>) {
+        val meId = currentUserId() ?: return
+        client.postgrest["user_blocks"].delete {
+            filter { eq("owner_id", meId) }
+        }
+        if (names.isNotEmpty()) {
+            client.postgrest["user_blocks"].insert(
+                names.distinct().map { buildJsonObject { put("owner_id", meId); put("name", it) } },
+            )
+        }
+    }
+
+    suspend fun deleteDevice(deviceKey: String) {
+        // RPC removes the row and revokes the GoTrue session belonging to that
+        // device, so it cannot simply re-register on its next heartbeat.
+        client.postgrest.rpc("delete_device", buildJsonObject { put("p_device_key", deviceKey) })
+    }
+
+    suspend fun updateChatPrefs(chatId: String, updates: Map<String, kotlinx.serialization.json.JsonElement>) {
+        val body = buildJsonObject { updates.forEach { (k, v) -> put(k, v) } }
+        client.postgrest["chat_members"].update(body = body) {
+            filter { eq("chat_id", chatId) }
+            filter { eq("user_id", currentUserId().orEmpty()) }
+        }
+    }
+
+    suspend fun markChatRead(chatId: String) {
+        client.postgrest.rpc("mark_chat_read", buildJsonObject { put("p_chat_id", chatId) })
+    }
+
+    suspend fun markAllChatsRead() {
+        client.postgrest.rpc("mark_all_chats_read", JsonObject(emptyMap()))
+    }
+
+    suspend fun markChatUnread(chatId: String, count: Int = 1) {
+        client.postgrest.rpc(
+            "mark_chat_unread",
+            buildJsonObject {
+                put("p_chat_id", chatId)
+                put("p_count", count)
+            },
+        )
+    }
+
+    suspend fun createDirectChat(otherUserId: String, localChatId: String? = null): String {
+        val params = buildJsonObject {
+            put("p_other_user_id", otherUserId)
+            if (localChatId != null && isUuid(localChatId)) put("p_id", localChatId)
+        }
+        return client.postgrest.rpc("get_or_create_direct_chat", params).decodeAs<String>()
+    }
+
+    suspend fun createGroupChat(
+        id: String,
+        name: String,
+        memberIds: List<String>,
+        avatarRefs: List<String> = emptyList(),
+        description: String = "",
+    ): String = client.postgrest.rpc(
+        "create_group_chat",
+        buildJsonObject {
+            put("p_id", id)
+            put("p_name", name)
+            put("p_description", description)
+            put("p_member_ids", memberIds.map { kotlinx.serialization.json.JsonPrimitive(it) }.let {
+                kotlinx.serialization.json.JsonArray(it)
+            })
+            put("p_avatar_refs", avatarRefs.map { kotlinx.serialization.json.JsonPrimitive(it) }.let {
+                kotlinx.serialization.json.JsonArray(it)
+            })
+        },
+    ).decodeAs<String>()
+
+    suspend fun addChatMembers(chatId: String, userIds: List<String>) {
+        client.postgrest.rpc(
+            "add_chat_members",
+            buildJsonObject {
+                put("p_chat_id", chatId)
+                put("p_user_ids", kotlinx.serialization.json.JsonArray(userIds.map {
+                    kotlinx.serialization.json.JsonPrimitive(it)
+                }))
+            },
+        )
+    }
+
+    suspend fun removeChatMember(chatId: String, userId: String) {
+        client.postgrest.rpc(
+            "remove_chat_member",
+            buildJsonObject {
+                put("p_chat_id", chatId)
+                put("p_user_id", userId)
+            },
+        )
+    }
+
+    suspend fun setChatAdmin(chatId: String, userId: String, isAdmin: Boolean) {
+        client.postgrest.rpc(
+            "set_chat_admin",
+            buildJsonObject {
+                put("p_chat_id", chatId)
+                put("p_user_id", userId)
+                put("p_is_admin", isAdmin)
+            },
+        )
+    }
+
+    suspend fun updateChatDetails(
+        chatId: String,
+        name: String? = null,
+        avatarRefs: List<String>? = null,
+        description: String? = null,
+    ) {
+        client.postgrest.rpc(
+            "update_chat_details",
+            buildJsonObject {
+                put("p_chat_id", chatId)
+                if (name != null) put("p_name", name)
+                if (avatarRefs != null) {
+                    put("p_avatar_refs", kotlinx.serialization.json.JsonArray(avatarRefs.map {
+                        kotlinx.serialization.json.JsonPrimitive(it)
+                    }))
+                }
+                if (description != null) put("p_description", description)
+            },
+        )
+    }
+
+    suspend fun sendMessage(
+        message: ChatMessage,
+        chatId: String,
+        attachmentBytes: ByteArray? = null,
+        nameToUserId: Map<String, String> = emptyMap(),
+    ) {
+        var fileJson = RemoteJson.encodeFile(message.file)
+        if (attachmentBytes != null && message.file != null) {
+            val meId = currentUserId() ?: error("Not signed in")
+            val safeName = message.file.fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val path = "$chatId/$meId/${message.id}/$safeName"
+            client.storage[ATTACHMENT_BUCKET].upload(path, attachmentBytes) {
+                upsert = true
+            }
+            val url = client.storage[ATTACHMENT_BUCKET]
+                .createSignedUrls((30 * 24 * 3600).seconds, listOf(path))
+                .firstOrNull()?.signedURL
+            fileJson = RemoteJson.withSignedUrl(RemoteJson.withStoragePath(fileJson, path), url)
+        }
+        client.postgrest["messages"].insert(
+            buildJsonObject {
+                put("id", message.id)
+                put("chat_id", chatId)
+                val meId = currentUserId().orEmpty()
+                if (message.isMe) put("sender_id", meId)
+                put("body", message.text)
+                put("kind", when {
+                    message.poll != null -> "poll"
+                    message.file != null -> "file"
+                    message.sharedContact != null -> "contact"
+                    else -> "text"
+                })
+                if (message.quote != null) put("quote", message.quote)
+                put("forwarded", message.forwarded)
+                put("pinned", message.pinned)
+                put("status", statusToRemote(message.status))
+                if (fileJson != null) put("file", fileJson)
+                val pollJson = message.poll?.let { poll ->
+                    RemoteJson.encodePoll(
+                        poll.copy(
+                            options = poll.options.map { opt ->
+                                opt.copy(voters = opt.voters.map { name -> nameToUserId[name] ?: name })
+                            },
+                        ),
+                    )
+                }
+                if (pollJson != null) put("poll", pollJson)
+                val sharedJson = RemoteJson.encodeSharedContact(message.sharedContact)
+                if (sharedJson != null) put("shared_contact", sharedJson)
+                put("created_at", Instant.now().toString())
+            },
+        )
+    }
+
+    suspend fun deleteMessage(messageId: String) {
+        client.postgrest["messages"].delete {
+            filter { eq("id", messageId) }
+        }
+    }
+
+    suspend fun deleteMessageForMe(messageId: String) {
+        val meId = currentUserId() ?: error("Not signed in")
+        client.postgrest["deleted_messages"].upsert(
+            listOf(
+                buildJsonObject {
+                    put("user_id", meId)
+                    put("message_id", messageId)
+                },
+            ),
+        ) {
+            onConflict = "user_id,message_id"
+        }
+    }
+
+    suspend fun setReaction(messageId: String, emoji: String, active: Boolean) {
+        val meId = currentUserId() ?: return
+        if (active) {
+            client.postgrest["message_reactions"].upsert(
+                listOf(
+                    buildJsonObject {
+                        put("message_id", messageId)
+                        put("user_id", meId)
+                        put("emoji", emoji)
+                    },
+                ),
+            ) {
+                onConflict = "message_id,user_id"
+            }
+        } else {
+            client.postgrest["message_reactions"].delete {
+                filter { eq("message_id", messageId) }
+                filter { eq("user_id", meId) }
+                filter { eq("emoji", emoji) }
+            }
+        }
+    }
+
+    suspend fun votePoll(messageId: String, optionId: String): JsonObject? =
+        client.postgrest.rpc(
+            "vote_poll",
+            buildJsonObject {
+                put("p_message_id", messageId)
+                put("p_option_id", optionId)
+            },
+        ).decodeAsOrNull<JsonObject>()
+
+    suspend fun setPinnedMessage(messageId: String, pinned: Boolean) {
+        client.postgrest.rpc(
+            "toggle_pinned_message",
+            buildJsonObject {
+                put("p_message_id", messageId)
+                put("p_pinned", pinned)
+            },
+        )
+    }
+
+    suspend fun uploadAvatar(bytes: ByteArray, mimeType: String): String {
+        val meId = currentUserId() ?: error("Not signed in")
+        val ext = when (mimeType) {
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            "image/gif" -> "gif"
+            else -> "jpg"
+        }
+        val path = "$meId/avatar-${Instant.now().toEpochMilli()}-${UUID.randomUUID().toString().take(8)}.$ext"
+        client.storage[AVATAR_BUCKET].upload(path, bytes) {
+            upsert = true
+        }
+        return client.storage[AVATAR_BUCKET].publicUrl(path)
+    }
+
+    /** Subscribe to all public Realtime table changes relevant to the workspace. */
+    fun subscribeChanges(scope: CoroutineScope, onChange: suspend (PostgresAction) -> Unit) {
+        scope.launch {
+            // supabase-kt caches channels by name and refuses postgresChangeFlow on an
+            // already-joined channel, so drop any stale subscription before creating one.
+            runCatching {
+                client.realtime.subscriptions.values.toList().forEach { old ->
+                    client.realtime.removeChannel(old)
+                }
+            }
+            val channel = client.realtime.channel("bunch-workspace")
+            channel.postgresChangeFlow<PostgresAction>(schema = "public") {}
+                .onEach { onChange(it) }
+                .launchIn(scope)
+            runCatching {
+                client.realtime.connect()
+                channel.subscribe()
+            }
+        }
+    }
+
+    private fun isUuid(value: String): Boolean =
+        Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$").matches(value)
+
+}

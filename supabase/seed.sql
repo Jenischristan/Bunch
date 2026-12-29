@@ -1,0 +1,2 @@
+-- No demo data. Real accounts, profiles, chats and messages are created through
+-- the app and the on_auth_user_created trigger.

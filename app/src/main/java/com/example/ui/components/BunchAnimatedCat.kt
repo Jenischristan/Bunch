@@ -29,6 +29,7 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
+import androidx.compose.runtime.setValue
 
 enum class BunchCatAnim(val label: String, val durationMs: Int) {
     RUNNING("Running", 700),
@@ -39,6 +40,16 @@ enum class BunchCatAnim(val label: String, val durationMs: Int) {
 
 private val StarGold = Color(0xFFFFC93C)
 private val BubbleCyan = Color(0xFFCDF4FB)
+
+private val WhiskerStroke = Stroke(width = 7f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+private val HappyFaceStroke = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+private val DizzyFaceStroke = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+private val GroundStroke = Stroke(width = 4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+private val ArcStroke = Stroke(width = 4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+private val BubbleStroke = Stroke(width = 1.5f)
+private val ZStroke = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+private val StarStroke = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+private val GroundDashX = listOf(0f, 80f, 160f)
 
 private fun smoothKeys(t: Float, points: List<Pair<Float, Float>>): Float {
     for (i in 1 until points.size) {
@@ -273,11 +284,7 @@ private fun DrawScope.drawCatPose(
     }) {
         drawPath(paths.body, color = furColor)
         drawPath(paths.innerEars, color = Color.White)
-        drawPath(
-            paths.whiskers,
-            color = furColor,
-            style = Stroke(width = 7f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
+        drawPath(paths.whiskers, color = furColor, style = WhiskerStroke)
         val facePath = when (face) {
             "sleep" -> paths.sleepFace
             "dizzy" -> paths.dizzyFace
@@ -286,11 +293,7 @@ private fun DrawScope.drawCatPose(
         drawPath(
             facePath,
             color = inkColor,
-            style = Stroke(
-                width = if (face == "dizzy") 3.5f else 5f,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round,
-            ),
+            style = if (face == "dizzy") DizzyFaceStroke else HappyFaceStroke,
         )
     }
 }
@@ -313,16 +316,15 @@ private fun DrawScope.drawRunning(
     val twoPi = (2.0 * PI).toFloat()
     val h = abs(sin(twoPi * t))
     val sq = (1f - h).pow(3)
-    val stroke = Stroke(width = 4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
     // Ground dashes
-    for (gx in listOf(0f, 80f, 160f)) {
-        val px = (((gx - t * 240f) % 240f) + 240f) % 240f - 20f
+    for (i in GroundDashX.indices) {
+        val px = (((GroundDashX[i] - t * 240f) % 240f) + 240f) % 240f - 20f
         drawLine(
             color = fxColor.copy(alpha = 0.45f),
             start = Offset(px, 168f),
             end = Offset(px + 18f, 168f),
-            strokeWidth = stroke.width,
+            strokeWidth = GroundStroke.width,
             cap = StrokeCap.Round,
         )
     }
@@ -335,7 +337,7 @@ private fun DrawScope.drawRunning(
             color = fxColor.copy(alpha = (1f - p).coerceIn(0f, 1f)),
             start = Offset(startX, y),
             end = Offset(startX - 20f * (1f - p), y),
-            strokeWidth = stroke.width,
+            strokeWidth = GroundStroke.width,
             cap = StrokeCap.Round,
         )
     }
@@ -389,9 +391,8 @@ private fun DrawScope.drawRolling(
     )
 
     if (t > 0.42f && t < 0.58f) {
-        val arcStroke = Stroke(width = 4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        drawPath(paths.rollArcTop, color = fxColor.copy(alpha = 0.7f), style = arcStroke)
-        drawPath(paths.rollArcBottom, color = fxColor.copy(alpha = 0.7f), style = arcStroke)
+        drawPath(paths.rollArcTop, color = fxColor.copy(alpha = 0.7f), style = ArcStroke)
+        drawPath(paths.rollArcBottom, color = fxColor.copy(alpha = 0.7f), style = ArcStroke)
     }
 
     if (dizzy) {
@@ -400,7 +401,7 @@ private fun DrawScope.drawRolling(
             val sx = x + 38f * cos(a)
             val sy = 62f + 9f * sin(a)
             val r = 7f
-            starPath.reset()
+            starPath.rewind()
             starPath.moveTo(sx, sy - r)
             starPath.quadraticTo(sx, sy, sx + r, sy)
             starPath.quadraticTo(sx, sy, sx, sy + r)
@@ -447,23 +448,22 @@ private fun DrawScope.drawSleeping(
         color = Color.White,
         radius = q,
         center = bubbleCenter,
-        style = Stroke(width = 1.5f),
+        style = BubbleStroke,
     )
 
     // Rising Zs
-    val zStroke = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     for (i in 0 until 3) {
         val p = (t + i / 3f) % 1f
         val s = 5f + p * 9f
         val zx = 140f + p * 30f + sin(p * 9f) * 5f
         val zy = 80f - p * 62f
         val alpha = sin(PI.toFloat() * p).coerceIn(0f, 1f)
-        zPath.reset()
+        zPath.rewind()
         zPath.moveTo(zx, zy)
         zPath.lineTo(zx + s, zy)
         zPath.lineTo(zx, zy + s)
         zPath.lineTo(zx + s, zy + s)
-        drawPath(zPath, color = fxColor.copy(alpha = alpha), style = zStroke)
+        drawPath(zPath, color = fxColor.copy(alpha = alpha), style = ZStroke)
     }
 }
 
@@ -476,9 +476,9 @@ private fun DrawScope.drawLoveJump(
 ) {
     val y = smoothKeys(t, LoveJumpY)
     val sq = smoothKeys(t, LoveJumpSq)
-    val starStroke = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
-    JumpStarSpecs.forEach { star ->
+    for (i in JumpStarSpecs.indices) {
+        val star = JumpStarSpecs[i]
         val p = (t - 0.28f - star.phaseOffset + 1f) % 1f
         if (p < 0.62f) {
             val k = star.baseScale * (0.45f + p * 0.7f)
@@ -495,7 +495,7 @@ private fun DrawScope.drawLoveJump(
                 drawPath(
                     paths.sparkleStar,
                     color = fxColor.copy(alpha = alpha * 0.22f),
-                    style = starStroke,
+                    style = StarStroke,
                 )
             }
         }
