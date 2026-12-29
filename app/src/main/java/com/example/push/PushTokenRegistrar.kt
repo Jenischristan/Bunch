@@ -21,8 +21,10 @@ internal interface PushTokenRegistrar {
 /** True only when the app has a real Firebase config (google-services.json). */
 internal fun isFirebasePushConfigured(context: Context): Boolean =
     runCatching {
-        FirebaseApp.getApps(context).isNotEmpty() ||
-            context.resources.getIdentifier("google_app_id", "string", context.packageName) != 0
+        if (context.resources.getIdentifier("google_app_id", "string", context.packageName) == 0) {
+            return@runCatching false
+        }
+        FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
     }.getOrDefault(false)
 
 @Suppress("DEPRECATION")
@@ -31,9 +33,16 @@ internal fun fetchFirebaseToken(context: Context, onToken: (String?) -> Unit) {
         onToken(null)
         return
     }
-    FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
-        onToken(if (task.isSuccessful) task.result else null)
+    val messaging = runCatching { FirebaseMessaging.getInstance() }.getOrNull()
+    if (messaging == null) {
+        onToken(null)
+        return
     }
+    runCatching {
+        messaging.token.addOnCompleteListener { task ->
+            onToken(if (task.isSuccessful) task.result else null)
+        }
+    }.onFailure { onToken(null) }
 }
 
 internal class SupabasePushTokenRegistrar(private val deviceKey: String) : PushTokenRegistrar {

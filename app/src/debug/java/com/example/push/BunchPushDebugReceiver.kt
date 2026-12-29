@@ -12,6 +12,12 @@ import android.content.Intent
  */
 class BunchPushDebugReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.getStringExtra("action") == "token") {
+            fetchFirebaseToken(context) { token ->
+                android.util.Log.i("BunchPushDebug", "fcm_token_available=${!token.isNullOrBlank()} prefix=${token?.take(16)}")
+            }
+            return
+        }
         val push = PushMessage(
             messageId = intent.getStringExtra("message_id").orEmpty(),
             chatId = intent.getStringExtra("chat_id").orEmpty(),
