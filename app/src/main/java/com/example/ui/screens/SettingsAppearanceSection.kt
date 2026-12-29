@@ -65,7 +65,7 @@ internal fun SettingsAppearanceSection(
                 fontSize = 15.sp,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
             )
-            val quickSchemes = AppColorScheme.quickColors(state.recentColorSchemes)
+            val quickSchemes = state.recentColorSchemes.mapNotNull(AppColorScheme::fromLabelOrNull)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

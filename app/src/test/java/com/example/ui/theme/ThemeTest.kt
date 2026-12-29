@@ -19,22 +19,39 @@ class ThemeTest {
     }
 
     @Test
-    fun `quick colors start with theme presets and prioritize recent selections`() {
-        assertEquals(6, AppColorScheme.DEFAULT_QUICK_SCHEMES.size)
-        assertEquals(
-            AppColorScheme.DEFAULT_QUICK_SCHEMES,
-            AppColorScheme.quickColors(emptyList()),
-        )
+    fun `quick colors keep stable slots when applied schemes are already shown`() {
+        val slots = AppColorScheme.DEFAULT_QUICK_SCHEMES
+        assertEquals(6, slots.size)
+        assertEquals(slots, AppColorScheme.updateQuickColors(slots, AppColorScheme.CORAL))
+        assertEquals(slots, AppColorScheme.updateQuickColors(slots, AppColorScheme.EMERALD))
+    }
+
+    @Test
+    fun `applying a new scheme replaces the rightmost preset without reordering other slots`() {
+        val initial = AppColorScheme.DEFAULT_QUICK_SCHEMES
+        val afterRose = AppColorScheme.updateQuickColors(initial, AppColorScheme.ROSE)
         assertEquals(
             listOf(
-                AppColorScheme.CORAL,
-                AppColorScheme.VIOLET,
                 AppColorScheme.LAGOON,
                 AppColorScheme.CRIMSON,
                 AppColorScheme.AMBER,
                 AppColorScheme.EMERALD,
+                AppColorScheme.VIOLET,
+                AppColorScheme.ROSE,
             ),
-            AppColorScheme.quickColors(listOf("Coral", "violet", "Unknown", "Coral", "Violet")),
+            afterRose,
+        )
+        val afterSlate = AppColorScheme.updateQuickColors(afterRose, AppColorScheme.SLATE)
+        assertEquals(
+            listOf(
+                AppColorScheme.LAGOON,
+                AppColorScheme.CRIMSON,
+                AppColorScheme.AMBER,
+                AppColorScheme.EMERALD,
+                AppColorScheme.SLATE,
+                AppColorScheme.ROSE,
+            ),
+            afterSlate,
         )
     }
 }

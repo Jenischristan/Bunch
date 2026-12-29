@@ -70,12 +70,13 @@ class BunchViewModel(
     internal var pendingPasswordPlain: String? = null
     internal val remoteAttachmentBytes: MutableMap<String, ByteArray> = mutableMapOf()
 
-    /** Drops stale or unknown scheme labels from preferences so quick colors never show blanks. */
+    /** Drops stale labels and seeds the six quick-color slots with theme presets on first run. */
     private fun sanitizedRecentColorSchemes(): List<String> {
         val raw = store.loadRecentColorSchemes()
         val valid = raw.mapNotNull { AppColorScheme.fromLabelOrNull(it)?.label }
             .distinctBy { it.lowercase() }
             .take(6)
+            .ifEmpty { AppColorScheme.DEFAULT_QUICK_SCHEMES.map { it.label } }
         if (valid != raw) store.saveRecentColorSchemes(valid)
         if (AppColorScheme.fromLabelOrNull(store.loadColorScheme()) == null) {
             store.saveColorScheme(AppColorScheme.LAGOON.label)
@@ -567,14 +568,14 @@ class BunchViewModel(
 
     fun applyColorScheme(label: String) {
         val scheme = AppColorScheme.fromLabelOrNull(label) ?: return
-        val recents = store.applyColorScheme(scheme.label)
-            .mapNotNull { AppColorScheme.fromLabelOrNull(it)?.label }
-            .distinctBy { it.lowercase() }
-            .take(6)
+        val current = store.loadRecentColorSchemes().mapNotNull(AppColorScheme::fromLabelOrNull)
+            .ifEmpty { AppColorScheme.DEFAULT_QUICK_SCHEMES }
+        val slots = AppColorScheme.updateQuickColors(current, scheme).map { it.label }
+        val saved = store.applyColorScheme(scheme.label, slots)
         _state.update {
             it.copy(
                 settings = it.settings.copy(colorScheme = scheme.label),
-                recentColorSchemes = recents,
+                recentColorSchemes = saved,
             )
         }
         showToast("Color scheme: ${scheme.label}")

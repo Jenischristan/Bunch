@@ -138,18 +138,18 @@ class BunchLocalStore(context: Context) {
     }
 
     /**
-     * Applies a color scheme and updates recency in a single commit, so rapid taps can never
-     * leave the selected scheme and quick colors out of sync. Returns the new recency list.
+     * Applies a color scheme and its stable quick-color slots in a single commit, so rapid taps
+     * can never leave the selected scheme and quick colors out of sync. Returns the slots saved.
      */
-    fun applyColorScheme(label: String): List<String> {
+    fun applyColorScheme(label: String, quickSlots: List<String>): List<String> {
         val trimmed = label.trim()
         if (trimmed.isEmpty()) return loadRecentColorSchemes()
-        val updated = recencyList(trimmed, loadRecentColorSchemes())
+        val slots = quickSlots.distinctBy { it.lowercase() }.take(6)
         prefs.edit()
             .putString("color_scheme", trimmed)
-            .putString("recent_color_schemes", updated.joinToString(","))
+            .putString("recent_color_schemes", slots.joinToString(","))
             .commit()
-        return updated
+        return slots
     }
 
     private fun recencyList(label: String, existing: List<String>): List<String> =

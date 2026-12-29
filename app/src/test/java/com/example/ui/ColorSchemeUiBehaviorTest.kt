@@ -34,14 +34,16 @@ class ColorSchemeUiBehaviorTest {
     val composeRule = createComposeRule()
 
     private val app get() = ApplicationProvider.getApplicationContext<android.app.Application>()
-    private val backend = InMemoryWorkspaceAdapter()
-    private val vm = BunchViewModel(app, backend)
+    private lateinit var backend: InMemoryWorkspaceAdapter
+    private lateinit var vm: BunchViewModel
     private var resolvedScheme: AppColorScheme? = null
 
     @Before
     fun setUp() {
         app.getSharedPreferences("bunch_lagoon_prefs", android.content.Context.MODE_PRIVATE)
             .edit().clear().commit()
+        backend = InMemoryWorkspaceAdapter()
+        vm = BunchViewModel(app, backend)
     }
 
     private fun render(screenKey: String = "colors") {
@@ -102,7 +104,7 @@ class ColorSchemeUiBehaviorTest {
     }
 
     @Test
-    fun `quick colors shows theme presets and prioritizes recently applied schemes`() {
+    fun `quick colors show theme presets and replace generic slots with newly applied schemes`() {
         render("appearance")
 
         AppColorScheme.DEFAULT_QUICK_SCHEMES.forEach { scheme ->
@@ -110,16 +112,34 @@ class ColorSchemeUiBehaviorTest {
         }
         composeRule.onNodeWithTag("quick_color_Lagoon").assertIsSelected()
 
-        vm.applyColorScheme("Violet")
-        vm.applyColorScheme("Coral")
+        vm.applyColorScheme("Rose")
         composeRule.waitForIdle()
 
-        assertEquals(listOf("Coral", "Violet"), vm.state.value.recentColorSchemes.take(2))
-        composeRule.onNodeWithTag("quick_color_Coral").assertIsDisplayed().assertIsSelected()
-        composeRule.onNodeWithTag("quick_color_Violet").assertIsDisplayed().assertIsNotSelected()
-        composeRule.onNodeWithTag("quick_color_Coral").performClick()
+        assertEquals(
+            listOf("Lagoon", "Crimson", "Amber", "Emerald", "Violet", "Rose"),
+            vm.state.value.recentColorSchemes,
+        )
+        composeRule.onNodeWithTag("quick_color_Rose").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_color_Coral").assertDoesNotExist()
+    }
+
+    @Test
+    fun `tapping a quick color never reorders quick colors`() {
+        render("appearance")
+        vm.applyColorScheme("Rose")
         composeRule.waitForIdle()
-        assertEquals("Coral", vm.state.value.settings.colorScheme)
+
+        val before = vm.state.value.recentColorSchemes
+        assertEquals("Crimson", before[1])
+
+        repeat(3) {
+            composeRule.onNodeWithTag("quick_color_Crimson").performClick()
+            composeRule.waitForIdle()
+            assertEquals(before, vm.state.value.recentColorSchemes)
+            assertEquals("Crimson", vm.state.value.settings.colorScheme)
+            assertEquals(1, composeRule.onAllNodesWithContentDescription("Selected", substring = true).fetchSemanticsNodes().size)
+            composeRule.onNodeWithTag("quick_color_Crimson").assertIsSelected()
+        }
     }
 
     @Test
@@ -130,23 +150,26 @@ class ColorSchemeUiBehaviorTest {
         composeRule.waitForIdle()
 
         assertEquals("Crimson", vm.state.value.settings.colorScheme)
-        assertEquals(listOf("Crimson", "Amber", "Violet"), vm.state.value.recentColorSchemes.take(3))
+        assertEquals(
+            AppColorScheme.DEFAULT_QUICK_SCHEMES.map { it.label },
+            vm.state.value.recentColorSchemes,
+        )
         assertEquals(1, composeRule.onAllNodesWithContentDescription("Selected", substring = true).fetchSemanticsNodes().size)
         composeRule.onNodeWithTag("quick_color_Crimson").assertIsSelected()
     }
 
     @Test
-    fun `quick colors are fully replaced by recent selections once six are used`() {
+    fun `quick colors replace all generic presets once six new schemes are applied`() {
         render("appearance")
 
-        listOf("Violet", "Coral", "Amber", "Emerald", "Crimson", "Slate").forEach(vm::applyColorScheme)
+        listOf("Rose", "Slate", "Plum", "Indigo", "Moss", "Teal").forEach(vm::applyColorScheme)
         composeRule.waitForIdle()
 
         assertEquals(
-            listOf("Slate", "Crimson", "Emerald", "Amber", "Coral", "Violet"),
+            listOf("Teal", "Moss", "Indigo", "Plum", "Slate", "Rose"),
             vm.state.value.recentColorSchemes,
         )
         composeRule.onNodeWithTag("quick_color_Lagoon").assertDoesNotExist()
-        composeRule.onNodeWithTag("quick_color_Slate").assertIsSelected()
+        composeRule.onNodeWithTag("quick_color_Teal").assertIsSelected()
     }
 }

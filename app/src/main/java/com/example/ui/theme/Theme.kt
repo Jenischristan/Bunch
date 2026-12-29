@@ -268,11 +268,19 @@ enum class AppColorScheme(
         fun fromLabelOrNull(label: String): AppColorScheme? =
             entries.firstOrNull { it.label.equals(label, ignoreCase = true) }
 
-        /** Recently used schemes first, topped up with curated theme colors to six slots. */
-        fun quickColors(recents: List<String>): List<AppColorScheme> =
-            (recents.mapNotNull(::fromLabelOrNull) + DEFAULT_QUICK_SCHEMES)
-                .distinctBy { it.label.lowercase() }
-                .take(6)
+        /**
+         * Keeps the quick-color slots in stable order: tapping an existing slot changes nothing,
+         * and applying a new scheme replaces the rightmost generic preset (or the last slot once
+         * all slots are user-chosen). No slot ever jumps to another position.
+         */
+        fun updateQuickColors(current: List<AppColorScheme>, applied: AppColorScheme): List<AppColorScheme> {
+            if (current.contains(applied)) return current.take(6)
+            val updated = current.take(6).toMutableList()
+            val lastPreset = updated.indices.reversed().firstOrNull { updated[it] in DEFAULT_QUICK_SCHEMES }
+            val slot = lastPreset ?: updated.lastIndex
+            if (slot in updated.indices) updated[slot] = applied else updated.add(applied)
+            return updated
+        }
     }
 }
 

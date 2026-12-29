@@ -106,15 +106,13 @@ class BunchDataAndFormattingTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.getSharedPreferences("bunch_lagoon_prefs", Context.MODE_PRIVATE).edit().clear().commit()
         val store = BunchLocalStore(context)
-        assertEquals(listOf("Lagoon"), store.applyColorScheme(" Lagoon "))
+        val initial = listOf("Lagoon", "Crimson", "Amber", "Emerald", "Violet", "Coral")
+        assertEquals(initial, store.applyColorScheme(" Lagoon ", initial))
         assertEquals("Lagoon", store.loadColorScheme())
 
-        val recents = store.applyColorScheme("Violet")
-        assertEquals(listOf("Violet", "Lagoon"), recents)
-        assertEquals("Violet", store.loadColorScheme())
-        assertEquals(recents, store.loadRecentColorSchemes())
-        assertEquals(listOf("violet", "Lagoon"), store.applyColorScheme("violet"))
-        assertEquals("violet", store.loadColorScheme())
-        assertEquals("violet", store.loadRecentColorSchemes().first())
+        val slots = listOf("Lagoon", "Crimson", "Amber", "Emerald", "Violet", "Rose")
+        assertEquals(slots, store.applyColorScheme("Rose", slots))
+        assertEquals("Rose", store.loadColorScheme())
+        assertEquals(slots, store.loadRecentColorSchemes())
     }
 }
