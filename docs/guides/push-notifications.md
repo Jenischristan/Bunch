@@ -52,3 +52,17 @@ BUNCH_INTEGRATION=true ./gradlew :app:testDebugUnitTest --tests 'com.example.dat
 
 The integration test creates temporary accounts and verifies direct/group mute, unmute,
 sender exclusion and the global switch against the outbox table.
+
+### Trigger a test notification without FCM credentials
+
+Debug builds include an exported `BunchPushDebugReceiver` that runs the real
+`PushPolicy` + `AndroidPushNotifier` path:
+
+```bash
+adb shell 'am broadcast -a com.bunch.messenger.DEBUG_PUSH \
+  -n com.bunch.messenger/com.example.push.BunchPushDebugReceiver \
+  --es chat_id test-chat --es sender_name "Ada Lovelace" --es body "Hello from Bunch"'
+```
+
+It respects muted chats/groups, the global switch, the currently open chat and the system
+notification permission, so you can verify mute/unmute visually on a device.

@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Allow cleartext only to the local Supabase CLI stack during development. -->
-    <application android:networkSecurityConfig="@xml/network_security_config" />
+    <application>
+        <receiver
+            android:name="com.example.push.BunchPushDebugReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.bunch.messenger.DEBUG_PUSH" />
+            </intent-filter>
+        </receiver>
+    </application>
 </manifest>
