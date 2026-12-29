@@ -788,6 +788,57 @@ class BunchViewModelTest {
         assertEquals(setOf(groupId), com.example.data.BunchLocalStore(context).loadMutedChatIds())
     }
 
+    @Test
+    fun `realtime incoming messages notify unmuted direct chats and groups only`() = runTest {
+        signUpAda()
+        val graceId = backend.createUser(
+            "+91 90000 00088", "password123",
+            mapOf("first_name" to "Grace", "last_name" to "Hopper", "full_name" to "Grace Hopper", "username" to "grace_n"),
+        )
+        val directId = backend.createDirectChat(graceId)
+        val groupId = backend.createGroupChat(UUID.randomUUID().toString(), "Hikers", listOf(graceId))
+        vm.retryLoadChats()
+        flush()
+
+        val notifier = object : com.example.push.PushNotifier {
+            val shown = mutableListOf<com.example.push.PushMessage>()
+            override fun ensureChannel() = Unit
+            override fun show(message: com.example.push.PushMessage) { shown += message }
+            override fun cancel(chatId: String) = Unit
+            override fun areNotificationsEnabled(): Boolean = true
+            override fun isPermissionGranted(): Boolean = true
+        }
+        com.example.push.PushNotifierHolder.override = notifier
+        try {
+            fun incoming(chatId: String) = com.example.workspace.WorkspaceEvent.IncomingMessage(
+                chatId = chatId,
+                message = ChatMessage(
+                    isMe = false, text = "Hi", sender = "Grace Hopper",
+                    time = "12:00", status = MsgStatus.SENT,
+                ),
+                senderId = graceId,
+                currentUserId = "my-user-id",
+                activeChatId = null,
+            )
+            vm.dispatch(incoming(directId))
+            assertEquals(listOf(directId), notifier.shown.map { it.chatId })
+
+            vm.toggleMute(directId)
+            flush()
+            assertTrue("direct chat should be muted", vm.state.value.chats.first { it.id == directId }.isMuted)
+            vm.dispatch(incoming(directId))
+            vm.dispatch(incoming(groupId))
+            assertEquals(listOf(directId, groupId), notifier.shown.map { it.chatId })
+
+            vm.toggleMute(groupId)
+            flush()
+            vm.dispatch(incoming(groupId))
+            assertEquals(listOf(directId, groupId), notifier.shown.map { it.chatId })
+        } finally {
+            com.example.push.PushNotifierHolder.override = null
+        }
+    }
+
     private suspend fun signUpAda() {
         vm.submitPhone("IN", "9000000020")
         flush()

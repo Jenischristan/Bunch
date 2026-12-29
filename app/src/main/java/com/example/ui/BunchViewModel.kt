@@ -22,6 +22,9 @@ import com.example.data.RecentFileEntry
 import com.example.data.SharedContactData
 import com.example.data.SheetAction
 import com.example.data.remote.SupabaseClientProvider
+import com.example.push.PushMessage
+import com.example.push.PushNotifierHolder
+import com.example.push.PushPolicy
 import com.example.push.PushRegistrarHolder
 import com.example.push.PushRuntime
 import com.example.ui.theme.AppColorScheme
@@ -267,6 +270,7 @@ class BunchViewModel(
                 settings = if (event is WorkspaceEvent.SignedOut) s.settings else w.settings,
             )
         }
+        if (event is WorkspaceEvent.IncomingMessage) notifyFromRealtime(event, _state.value)
         result.effects.forEach { effect ->
             when (effect) {
                 is WorkspaceEffect.Toast -> showToast(effect.message)
@@ -286,6 +290,33 @@ class BunchViewModel(
     internal fun applySync(result: WorkspaceSyncResult) {
         applyRemoteWorkspace(result.snapshot)
         dispatch(WorkspaceEvent.SupportHistoryLoaded(result.supportHistory, _state.value.activeChatId))
+    }
+
+    /** Realtime fallback so messages notify while the app is running, even before FCM is configured. */
+    internal fun notifyFromRealtime(event: WorkspaceEvent.IncomingMessage, s: BunchUiState) {
+        if (event.message.isMe || event.senderId == event.currentUserId) return
+        val chat = s.chats.firstOrNull { it.id == event.chatId } ?: return
+        val sender = event.message.sender.ifBlank { chat.name }
+        val push = PushMessage(
+            messageId = event.message.id,
+            chatId = chat.id,
+            chatName = chat.name,
+            senderName = sender,
+            body = event.message.text.ifBlank { "Sent an attachment" },
+            isGroup = chat.isGroup,
+            isSupport = chat.isSupport,
+        )
+        val notifier = PushNotifierHolder.get(getApplication())
+        if (PushPolicy.shouldNotify(
+                message = push,
+                notificationsEnabled = s.settings.notifications,
+                mutedChatIds = s.chats.filter { it.isMuted }.map { it.id }.toSet(),
+                activeChatId = s.activeChatId,
+                systemNotificationsEnabled = notifier.areNotificationsEnabled(),
+            )
+        ) {
+            runCatching { notifier.show(push) }
+        }
     }
 
     internal fun applyRemoteWorkspace(ws: WorkspaceSnapshot) {

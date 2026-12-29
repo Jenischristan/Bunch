@@ -139,6 +139,9 @@ internal fun BunchViewModel.askReportImpl(chatId: String) {
 internal fun BunchViewModel.toggleMuteImpl(chatId: String) {
     val c = _state.value.chats.firstOrNull { it.id == chatId }?.takeUnless { it.isSupport } ?: return
     val next = !c.isMuted
+    workspace = workspace.copy(
+        chats = workspace.chats.map { if (it.id == chatId) it.copy(isMuted = next) else it },
+    )
     _state.update { s ->
         s.copy(chats = s.chats.map { if (it.id == chatId) it.copy(isMuted = next) else it })
     }
