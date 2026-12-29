@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.BunchFormatting
+import com.example.push.PushPermissionState
 import com.example.ui.AppLockMode
 import com.example.ui.BunchUiState
 import com.example.ui.BunchViewModel
@@ -37,13 +38,33 @@ internal fun SettingsSystemSection(
     screenKey: String,
     state: BunchUiState,
     vm: BunchViewModel,
+    onRequestNotificationPermission: () -> Unit = {},
 ) {
     val colors = BunchTheme.colors
     val s = state.settings
     val meInfo = state.personInfo[state.meName]
     when (screenKey) {
         "notify" -> {
-            SettingsRow("Message notifications", if (s.notifications) "On" else "Off") { vm.toggleSettingSwitch("notify") }
+            val enabled = s.notifications && PushPermissionState.granted
+            SettingsRow("Message notifications", if (enabled) "On" else "Off") {
+                if (!PushPermissionState.granted) {
+                    onRequestNotificationPermission()
+                } else {
+                    vm.toggleSettingSwitch("notify")
+                }
+            }
+            Text(
+                text = if (!PushPermissionState.granted) {
+                    "Allow notifications in Android settings to receive messages when Bunch is in the background."
+                } else {
+                    "Muted chats and groups stay silent even when this is on."
+                },
+                color = colors.soft,
+                fontFamily = HankenGrotesk,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
         }
         "storage" -> {
             SettingsRow("Back up all chats", s.backupLabel) { vm.backupAllChats() }

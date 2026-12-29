@@ -22,6 +22,8 @@ import com.example.data.RecentFileEntry
 import com.example.data.SharedContactData
 import com.example.data.SheetAction
 import com.example.data.remote.SupabaseClientProvider
+import com.example.push.PushRegistrarHolder
+import com.example.push.PushRuntime
 import com.example.ui.theme.AppColorScheme
 import com.example.workspace.WorkspaceCommand
 import com.example.workspace.WorkspaceEffect
@@ -102,15 +104,43 @@ class BunchViewModel(
     val state: StateFlow<BunchUiState> = _state.asStateFlow()
 
     internal var toastJob: Job? = null
+    internal var pendingPushChatId: String? = null
     internal var splashDone = false
     internal var pendingLockPin: String? = null
     internal var backgroundedAtMs: Long = 0L
 
     init {
+        PushRuntime.init(getApplication())
+        viewModelScope.launch {
+            _state.collect { s ->
+                val muted = s.chats.filter { it.isMuted }.map { it.id }.toSet()
+                PushRuntime.update(muted, s.settings.notifications, s.activeChatId)
+                if (muted != store.loadMutedChatIds()) store.saveMutedChatIds(muted)
+                if (s.settings.notifications != store.loadNotificationsEnabled()) {
+                    store.saveNotificationsEnabled(s.settings.notifications)
+                }
+            }
+        }
         viewModelScope.launch {
             delay(600)
             finishSplash()
         }
+    }
+
+    /** Opens a chat tapped in a push notification once the workspace is loaded. */
+    fun openChatFromNotification(chatId: String) {
+        if (chatId.isBlank()) return
+        pendingPushChatId = chatId
+        drainPendingPushChat()
+    }
+
+    internal fun drainPendingPushChat() {
+        val chatId = pendingPushChatId ?: return
+        val s = _state.value
+        if (s.showSplash || s.showOnboarding || s.appLockMode != null) return
+        if (chatId != SUPPORT_CHAT_ID && s.chats.none { it.id == chatId }) return
+        pendingPushChatId = null
+        openChat(chatId)
     }
 
     fun finishSplash() {
@@ -281,6 +311,7 @@ class BunchViewModel(
             )
         }
         drainPendingSends()
+        drainPendingPushChat()
     }
 
     /** Flush the outbound queue in send order as soon as the server is reachable. */

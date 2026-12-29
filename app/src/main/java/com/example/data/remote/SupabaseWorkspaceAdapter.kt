@@ -55,6 +55,7 @@ fun normalizePhoneE164(displayPhone: String): String = "+" + displayPhone.replac
 
 /** Thin, suspendable gateway to Supabase Auth / Postgrest / Storage / Realtime. */
 class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGateway {
+    internal fun rawClient(): SupabaseClient = client
 
     override suspend fun awaitSession(): String? {
         awaitAuth()

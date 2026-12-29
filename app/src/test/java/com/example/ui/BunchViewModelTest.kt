@@ -31,6 +31,7 @@ import org.junit.rules.TestWatcher
 import org.junit.runner.Description
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainDispatcherRule : TestWatcher() {
@@ -750,6 +751,41 @@ class BunchViewModelTest {
         assertTrue(vm.state.value.settingsPath.isEmpty())
         assertEquals(MainTab.SETTINGS, vm.state.value.currentTab)
         assertFalse(vm.state.value.profileOpen)
+    }
+
+    @Test
+    fun `mute and unmute work independently for direct chats and groups`() = runTest {
+        signUpAda()
+        val graceId = backend.createUser(
+            "+91 90000 00077", "password123",
+            mapOf("first_name" to "Grace", "last_name" to "Hopper", "full_name" to "Grace Hopper", "username" to "grace_m"),
+        )
+        val directId = backend.createDirectChat(graceId)
+        val groupId = backend.createGroupChat(
+            UUID.randomUUID().toString(), "Hikers", listOf(graceId),
+        )
+        vm.retryLoadChats()
+        flush()
+
+        vm.toggleMute(directId)
+        flush()
+        assertTrue(vm.state.value.chats.first { it.id == directId }.isMuted)
+        assertFalse(vm.state.value.chats.first { it.id == groupId }.isMuted)
+        assertEquals(true, backend.chatMembers(directId).first { it.role == "admin" }.is_muted)
+        assertEquals(false, backend.chatMembers(groupId).first { it.role == "admin" }.is_muted)
+        assertTrue(com.example.data.BunchLocalStore(context).loadMutedChatIds().contains(directId))
+
+        vm.toggleMute(groupId)
+        flush()
+        assertTrue(vm.state.value.chats.first { it.id == groupId }.isMuted)
+        assertEquals(true, backend.chatMembers(groupId).first { it.role == "admin" }.is_muted)
+
+        vm.toggleMute(directId)
+        flush()
+        assertFalse(vm.state.value.chats.first { it.id == directId }.isMuted)
+        assertTrue(vm.state.value.chats.first { it.id == groupId }.isMuted)
+        assertEquals(false, backend.chatMembers(directId).first { it.role == "admin" }.is_muted)
+        assertEquals(setOf(groupId), com.example.data.BunchLocalStore(context).loadMutedChatIds())
     }
 
     private suspend fun signUpAda() {

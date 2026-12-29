@@ -50,6 +50,7 @@ fun SettingsSubScreen(
     state: BunchUiState,
     vm: BunchViewModel,
     modifier: Modifier = Modifier,
+    onRequestNotificationPermission: () -> Unit = {},
 ) {
     val colors = BunchTheme.colors
     val scrollState = rememberScrollState()
@@ -158,7 +159,9 @@ fun SettingsSubScreen(
                 when (screenKey) {
                     "devices", "account", "privacy", "chat" -> SettingsAccountSection(screenKey, state, vm)
                     "appearance", "colors", "doodles" -> SettingsAppearanceSection(screenKey, state, vm, scrollState)
-                    "notify", "storage", "net", "applock" -> SettingsSystemSection(screenKey, state, vm)
+                    "notify", "storage", "net", "applock" -> SettingsSystemSection(
+                        screenKey, state, vm, onRequestNotificationPermission,
+                    )
                     else -> SettingsInfoSection(screenKey, state, vm)
                 }
                 Spacer(modifier = Modifier.height(100.dp))

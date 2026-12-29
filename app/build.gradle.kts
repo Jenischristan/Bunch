@@ -8,6 +8,12 @@ plugins {
   jacoco
 }
 
+// Firebase pushes require the app's google-services.json; builds without it compile and
+// run with local/in-app notifications instead.
+if (file("google-services.json").exists()) {
+  apply(plugin = "com.google.gms.google-services")
+}
+
 android {
   namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
@@ -124,6 +130,8 @@ tasks.register<JacocoReport>("jacocoTestReport") {
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
   implementation(platform(libs.supabase.bom))
+  implementation(platform(libs.firebase.bom))
+  implementation(libs.firebase.messaging)
   implementation(libs.supabase.auth)
   implementation(libs.supabase.postgrest)
   implementation(libs.supabase.realtime)

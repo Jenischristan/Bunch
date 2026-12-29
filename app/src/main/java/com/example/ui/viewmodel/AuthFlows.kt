@@ -10,6 +10,7 @@ import com.example.data.FormFieldSpec
 import com.example.data.MainTab
 import com.example.data.OnboardingStep
 import com.example.data.SheetAction
+import com.example.push.PushRegistrarHolder
 import com.example.workspace.WorkspaceEvent
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -333,6 +334,7 @@ internal fun BunchViewModel.finishAuthImpl(lockImmediately: Boolean = false) {
             appLockError = "",
         )
     }
+    PushRegistrarHolder.refresh(getApplication())
     }
 
 internal fun BunchViewModel.regenerateRecoveryCodeImpl() {

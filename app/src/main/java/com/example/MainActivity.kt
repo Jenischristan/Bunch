@@ -1,5 +1,6 @@
 package com.example
 
+import android.Manifest
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
@@ -11,7 +12,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -26,6 +29,10 @@ import coil.Coil
 import coil.ImageLoader
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
+import com.example.data.BunchLocalStore
+import com.example.push.PUSH_CHAT_ID_EXTRA
+import com.example.push.PushNotifierHolder
+import com.example.push.PushPermissionState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -46,8 +53,22 @@ internal class InsetsAppearance {
 }
 
 class MainActivity : ComponentActivity() {
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { PushPermissionState.refresh(this) }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !PushPermissionState.granted
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val pushChatId = intent?.getStringExtra(PUSH_CHAT_ID_EXTRA)
+            ?: intent?.data?.takeIf { it.scheme == "bunch" }?.getQueryParameter(PUSH_CHAT_ID_EXTRA)
         Coil.setImageLoader(
             ImageLoader.Builder(this)
                 .components {
@@ -78,12 +99,29 @@ class MainActivity : ComponentActivity() {
             var revealOrigin by remember { mutableStateOf(Offset.Zero) }
             var isCopying by remember { mutableStateOf(false) }
 
+            val localContext = LocalView.current.context
+            val localStore = remember { BunchLocalStore(localContext) }
+            LaunchedEffect(Unit) {
+                PushNotifierHolder.get(localContext).ensureChannel()
+                PushPermissionState.refresh(localContext)
+                if (pushChatId != null) vm.openChatFromNotification(pushChatId)
+            }
+            LaunchedEffect(state.showSplash, state.showOnboarding) {
+                if (!state.showSplash && !state.showOnboarding && !localStore.loadNotificationPromptShown()) {
+                    localStore.saveNotificationPromptShown()
+                    requestNotificationPermission()
+                }
+            }
+
             val lifecycleOwner = LocalLifecycleOwner.current
             DisposableEffect(lifecycleOwner, vm) {
                 val observer = LifecycleEventObserver { _, event ->
                     when (event) {
                         Lifecycle.Event.ON_STOP -> vm.onAppStopped()
-                        Lifecycle.Event.ON_START -> vm.onAppStarted()
+                        Lifecycle.Event.ON_START -> {
+                            PushPermissionState.refresh(localContext)
+                            vm.onAppStarted()
+                        }
                         else -> Unit
                     }
                 }
@@ -160,6 +198,7 @@ class MainActivity : ComponentActivity() {
                     onRevealFinished = {
                         revealSnapshot = null
                     },
+                    onRequestNotificationPermission = ::requestNotificationPermission,
                 )
             }
         }

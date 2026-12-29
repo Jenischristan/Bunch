@@ -157,6 +157,25 @@ class BunchLocalStore(context: Context) {
             .distinctBy { it.lowercase() }
             .take(6)
 
+    fun loadMutedChatIds(): Set<String> =
+        prefs.getStringSet("push_muted_chats", emptySet())?.toSet() ?: emptySet()
+
+    fun saveMutedChatIds(ids: Set<String>) {
+        prefs.edit().putStringSet("push_muted_chats", ids).commit()
+    }
+
+    fun loadNotificationsEnabled(): Boolean = prefs.getBoolean("notifications_enabled", true)
+
+    fun saveNotificationsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("notifications_enabled", enabled).commit()
+    }
+
+    fun loadNotificationPromptShown(): Boolean = prefs.getBoolean("notification_prompt_shown", false)
+
+    fun saveNotificationPromptShown() {
+        prefs.edit().putBoolean("notification_prompt_shown", true).commit()
+    }
+
     fun loadDoodleStyle(): String = prefs.getString("doodle_style", "Classic Cats") ?: "Classic Cats"
 
     fun saveDoodleStyle(label: String) {

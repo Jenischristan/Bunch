@@ -50,6 +50,7 @@ internal fun BunchAppRoot(
     revealSnapshot: Bitmap?,
     revealOrigin: Offset,
     onRevealFinished: () -> Unit,
+    onRequestNotificationPermission: () -> Unit = {},
 ) {
     val colors = BunchTheme.colors
     val activeChat = state.activeChat
@@ -190,6 +191,7 @@ internal fun BunchAppRoot(
                         screenKey = targetKey,
                         state = state,
                         vm = vm,
+                        onRequestNotificationPermission = onRequestNotificationPermission,
                     )
                 }
             }

@@ -11,6 +11,7 @@ Built with Kotlin, Jetpack Compose (Material 3), and a Supabase backend. The sig
 - AppLock with a device-local PIN and configurable timeout
 - Eight color schemes, dynamic color, and light/dark appearance
 - Presence, contacts, blocks and per-device identity
+- Firebase push notifications with per-chat/per-group mute and global controls
 
 ## Quick start
 
@@ -59,3 +60,4 @@ No DI framework is used: tests swap the `WorkspaceGateway` seam for `InMemoryWor
 - [Architecture decisions](docs/adr/)
 - [Glossary](GLOSSARY.md)
 - [Supabase setup overview](SUPABASE_SETUP.md)
+- [Push notifications](docs/guides/push-notifications.md)
