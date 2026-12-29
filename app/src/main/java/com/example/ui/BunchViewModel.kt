@@ -22,6 +22,7 @@ import com.example.data.RecentFileEntry
 import com.example.data.SharedContactData
 import com.example.data.SheetAction
 import com.example.data.remote.SupabaseClientProvider
+import com.example.ui.theme.AppColorScheme
 import com.example.workspace.WorkspaceCommand
 import com.example.workspace.WorkspaceEffect
 import com.example.workspace.WorkspaceEvent
@@ -72,6 +73,7 @@ class BunchViewModel(
     internal val _state = MutableStateFlow(
         BunchUiState(
             darkOverride = store.loadDarkOverride(),
+            recentColorSchemes = store.loadRecentColorSchemes(),
             appLockEnabled = store.loadAppLockEnabled() && store.loadAppLockPinHash() != null,
             appLockTimeoutSec = store.loadAppLockTimeoutSec(),
             settings = AppSettings(
@@ -551,9 +553,16 @@ class BunchViewModel(
     }
 
     fun applyColorScheme(label: String) {
-        store.saveColorScheme(label)
-        _state.update { it.copy(settings = it.settings.copy(colorScheme = label)) }
-        showToast("Color scheme: $label")
+        val scheme = AppColorScheme.fromLabelOrNull(label) ?: return
+        store.saveColorScheme(scheme.label)
+        store.saveRecentColorScheme(scheme.label)
+        _state.update {
+            it.copy(
+                settings = it.settings.copy(colorScheme = scheme.label),
+                recentColorSchemes = store.loadRecentColorSchemes(),
+            )
+        }
+        showToast("Color scheme: ${scheme.label}")
     }
 
     fun applyDoodleStyle(label: String) {

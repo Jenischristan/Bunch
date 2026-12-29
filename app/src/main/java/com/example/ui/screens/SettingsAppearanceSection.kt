@@ -59,13 +59,23 @@ internal fun SettingsAppearanceSection(
                 fontSize = 15.sp,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
             )
+            val recentSchemes = state.recentColorSchemes.mapNotNull(AppColorScheme::fromLabelOrNull)
+            if (recentSchemes.isEmpty()) {
+                Text(
+                    text = "Recently used color schemes appear here.",
+                    color = colors.soft,
+                    fontFamily = HankenGrotesk,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                AppColorScheme.entries.take(6).forEach { scheme ->
+                recentSchemes.forEach { scheme ->
                     val selected = scheme.label == s.colorScheme
                     Box(
                         modifier = Modifier

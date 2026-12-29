@@ -85,4 +85,17 @@ class BunchDataAndFormattingTest {
         store.addRecentFile(RecentFileEntry("a.pdf", "10 KB", "content://a", "application/pdf", 1L))
         assertEquals(listOf("a.pdf"), store.loadRecentFiles().map { it.name })
     }
+
+    @Test
+    fun `recent color schemes track recency and stay capped at six`() {
+        val store = BunchLocalStore(ApplicationProvider.getApplicationContext<Context>())
+        listOf("Lagoon", "Amber", "Violet", "Moss", "Indigo", "Teal", "Plum").forEach(store::saveRecentColorScheme)
+        assertEquals(
+            listOf("Plum", "Teal", "Indigo", "Moss", "Violet", "Amber"),
+            store.loadRecentColorSchemes(),
+        )
+        store.saveRecentColorScheme("Teal")
+        assertEquals("Teal", store.loadRecentColorSchemes().first())
+        assertEquals(6, store.loadRecentColorSchemes().size)
+    }
 }

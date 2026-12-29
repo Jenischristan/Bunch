@@ -113,6 +113,21 @@ class BunchLocalStore(context: Context) {
         prefs.edit().putString("color_scheme", label).commit()
     }
 
+    /** Most recently chosen color schemes, newest first, capped at six. */
+    fun loadRecentColorSchemes(): List<String> =
+        prefs.getString("recent_color_schemes", null)
+            ?.split(',')
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() }
+            ?.take(6)
+            ?: emptyList()
+
+    fun saveRecentColorScheme(label: String) {
+        val updated = (listOf(label) + loadRecentColorSchemes().filterNot { it.equals(label, ignoreCase = true) })
+            .take(6)
+        prefs.edit().putString("recent_color_schemes", updated.joinToString(",")).apply()
+    }
+
     fun loadDoodleStyle(): String = prefs.getString("doodle_style", "Classic Cats") ?: "Classic Cats"
 
     fun saveDoodleStyle(label: String) {

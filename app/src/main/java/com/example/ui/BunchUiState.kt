@@ -59,6 +59,7 @@ data class BunchUiState(
     val showTermsOverlay: Boolean = false,
 
     val darkOverride: Boolean? = null,
+    val recentColorSchemes: List<String> = emptyList(),
     val currentTab: MainTab = MainTab.CHATS,
     val tabSlideDir: Int = 0,
     val previewMode: PreviewMode = PreviewMode.NORMAL,
