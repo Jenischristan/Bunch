@@ -17,4 +17,24 @@ class ThemeTest {
         assertNull(AppColorScheme.fromLabelOrNull("Not a scheme"))
         assertEquals(AppColorScheme.LAGOON, AppColorScheme.fromLabel("Not a scheme"))
     }
+
+    @Test
+    fun `quick colors start with theme presets and prioritize recent selections`() {
+        assertEquals(6, AppColorScheme.DEFAULT_QUICK_SCHEMES.size)
+        assertEquals(
+            AppColorScheme.DEFAULT_QUICK_SCHEMES,
+            AppColorScheme.quickColors(emptyList()),
+        )
+        assertEquals(
+            listOf(
+                AppColorScheme.CORAL,
+                AppColorScheme.VIOLET,
+                AppColorScheme.LAGOON,
+                AppColorScheme.CRIMSON,
+                AppColorScheme.AMBER,
+                AppColorScheme.EMERALD,
+            ),
+            AppColorScheme.quickColors(listOf("Coral", "violet", "Unknown", "Coral", "Violet")),
+        )
+    }
 }

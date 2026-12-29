@@ -10,8 +10,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 
@@ -253,12 +254,25 @@ enum class AppColorScheme(
         lowDark = Color(0xFF0F1118), hotDark = Color(0xFFB8BECC), bubbleDark = Color(0xFF404C68),
     );
 
+    /** Checkmark tint that stays legible on both light and dark preview swatches. */
+    val checkTint: Color get() = if (previewColor.luminance() > 0.45f) Color(0xFF0D1F26) else Color.White
+
     companion object {
+        /** Curated quick colors shown before the user has built up a recency list. */
+        val DEFAULT_QUICK_SCHEMES: List<AppColorScheme> =
+            listOf(LAGOON, CRIMSON, AMBER, EMERALD, VIOLET, CORAL)
+
         fun fromLabel(label: String): AppColorScheme =
             fromLabelOrNull(label) ?: LAGOON
 
         fun fromLabelOrNull(label: String): AppColorScheme? =
             entries.firstOrNull { it.label.equals(label, ignoreCase = true) }
+
+        /** Recently used schemes first, topped up with curated theme colors to six slots. */
+        fun quickColors(recents: List<String>): List<AppColorScheme> =
+            (recents.mapNotNull(::fromLabelOrNull) + DEFAULT_QUICK_SCHEMES)
+                .distinctBy { it.label.lowercase() }
+                .take(6)
     }
 }
 
@@ -363,7 +377,7 @@ private fun buildLagoonColors(dark: Boolean, scheme: AppColorScheme): LagoonColo
         )
     }
 
-val LocalLagoonColors = staticCompositionLocalOf { buildLagoonColors(false, AppColorScheme.LAGOON) }
+val LocalLagoonColors = compositionLocalOf { buildLagoonColors(false, AppColorScheme.LAGOON) }
 
 val LagoonShapes = Shapes(
     small = RoundedCornerShape(8.dp),

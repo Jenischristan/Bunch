@@ -70,10 +70,23 @@ class BunchViewModel(
     internal var pendingPasswordPlain: String? = null
     internal val remoteAttachmentBytes: MutableMap<String, ByteArray> = mutableMapOf()
 
+    /** Drops stale or unknown scheme labels from preferences so quick colors never show blanks. */
+    private fun sanitizedRecentColorSchemes(): List<String> {
+        val raw = store.loadRecentColorSchemes()
+        val valid = raw.mapNotNull { AppColorScheme.fromLabelOrNull(it)?.label }
+            .distinctBy { it.lowercase() }
+            .take(6)
+        if (valid != raw) store.saveRecentColorSchemes(valid)
+        if (AppColorScheme.fromLabelOrNull(store.loadColorScheme()) == null) {
+            store.saveColorScheme(AppColorScheme.LAGOON.label)
+        }
+        return valid
+    }
+
     internal val _state = MutableStateFlow(
         BunchUiState(
             darkOverride = store.loadDarkOverride(),
-            recentColorSchemes = store.loadRecentColorSchemes(),
+            recentColorSchemes = sanitizedRecentColorSchemes(),
             appLockEnabled = store.loadAppLockEnabled() && store.loadAppLockPinHash() != null,
             appLockTimeoutSec = store.loadAppLockTimeoutSec(),
             settings = AppSettings(
@@ -554,12 +567,14 @@ class BunchViewModel(
 
     fun applyColorScheme(label: String) {
         val scheme = AppColorScheme.fromLabelOrNull(label) ?: return
-        store.saveColorScheme(scheme.label)
-        store.saveRecentColorScheme(scheme.label)
+        val recents = store.applyColorScheme(scheme.label)
+            .mapNotNull { AppColorScheme.fromLabelOrNull(it)?.label }
+            .distinctBy { it.lowercase() }
+            .take(6)
         _state.update {
             it.copy(
                 settings = it.settings.copy(colorScheme = scheme.label),
-                recentColorSchemes = store.loadRecentColorSchemes(),
+                recentColorSchemes = recents,
             )
         }
         showToast("Color scheme: ${scheme.label}")

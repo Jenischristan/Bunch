@@ -110,7 +110,9 @@ class BunchLocalStore(context: Context) {
     fun loadColorScheme(): String = prefs.getString("color_scheme", "Lagoon") ?: "Lagoon"
 
     fun saveColorScheme(label: String) {
-        prefs.edit().putString("color_scheme", label).commit()
+        val trimmed = label.trim()
+        if (trimmed.isEmpty()) return
+        prefs.edit().putString("color_scheme", trimmed).commit()
     }
 
     /** Most recently chosen color schemes, newest first, capped at six. */
@@ -118,15 +120,42 @@ class BunchLocalStore(context: Context) {
         prefs.getString("recent_color_schemes", null)
             ?.split(',')
             ?.map { it.trim() }
-            ?.filter { it.isNotBlank() }
+            ?.filter { it.isNotEmpty() }
+            ?.distinctBy { it.lowercase() }
             ?.take(6)
             ?: emptyList()
 
     fun saveRecentColorScheme(label: String) {
-        val updated = (listOf(label) + loadRecentColorSchemes().filterNot { it.equals(label, ignoreCase = true) })
-            .take(6)
-        prefs.edit().putString("recent_color_schemes", updated.joinToString(",")).apply()
+        val trimmed = label.trim()
+        if (trimmed.isEmpty()) return
+        prefs.edit()
+            .putString("recent_color_schemes", recencyList(trimmed, loadRecentColorSchemes()).joinToString(","))
+            .commit()
     }
+
+    fun saveRecentColorSchemes(labels: List<String>) {
+        prefs.edit().putString("recent_color_schemes", labels.take(6).joinToString(",")).commit()
+    }
+
+    /**
+     * Applies a color scheme and updates recency in a single commit, so rapid taps can never
+     * leave the selected scheme and quick colors out of sync. Returns the new recency list.
+     */
+    fun applyColorScheme(label: String): List<String> {
+        val trimmed = label.trim()
+        if (trimmed.isEmpty()) return loadRecentColorSchemes()
+        val updated = recencyList(trimmed, loadRecentColorSchemes())
+        prefs.edit()
+            .putString("color_scheme", trimmed)
+            .putString("recent_color_schemes", updated.joinToString(","))
+            .commit()
+        return updated
+    }
+
+    private fun recencyList(label: String, existing: List<String>): List<String> =
+        (listOf(label) + existing.filterNot { it.equals(label, ignoreCase = true) })
+            .distinctBy { it.lowercase() }
+            .take(6)
 
     fun loadDoodleStyle(): String = prefs.getString("doodle_style", "Classic Cats") ?: "Classic Cats"
 

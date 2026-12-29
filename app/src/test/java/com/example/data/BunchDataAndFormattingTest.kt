@@ -88,7 +88,9 @@ class BunchDataAndFormattingTest {
 
     @Test
     fun `recent color schemes track recency and stay capped at six`() {
-        val store = BunchLocalStore(ApplicationProvider.getApplicationContext<Context>())
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("bunch_lagoon_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        val store = BunchLocalStore(context)
         listOf("Lagoon", "Amber", "Violet", "Moss", "Indigo", "Teal", "Plum").forEach(store::saveRecentColorScheme)
         assertEquals(
             listOf("Plum", "Teal", "Indigo", "Moss", "Violet", "Amber"),
@@ -97,5 +99,22 @@ class BunchDataAndFormattingTest {
         store.saveRecentColorScheme("Teal")
         assertEquals("Teal", store.loadRecentColorSchemes().first())
         assertEquals(6, store.loadRecentColorSchemes().size)
+    }
+
+    @Test
+    fun `applying a color scheme commits scheme and recency together`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("bunch_lagoon_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        val store = BunchLocalStore(context)
+        assertEquals(listOf("Lagoon"), store.applyColorScheme(" Lagoon "))
+        assertEquals("Lagoon", store.loadColorScheme())
+
+        val recents = store.applyColorScheme("Violet")
+        assertEquals(listOf("Violet", "Lagoon"), recents)
+        assertEquals("Violet", store.loadColorScheme())
+        assertEquals(recents, store.loadRecentColorSchemes())
+        assertEquals(listOf("violet", "Lagoon"), store.applyColorScheme("violet"))
+        assertEquals("violet", store.loadColorScheme())
+        assertEquals("violet", store.loadRecentColorSchemes().first())
     }
 }

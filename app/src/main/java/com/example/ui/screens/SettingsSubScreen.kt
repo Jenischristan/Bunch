@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +52,7 @@ fun SettingsSubScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = BunchTheme.colors
+    val scrollState = rememberScrollState()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val s = state.settings
     val meInfo = state.personInfo[state.meName]
@@ -150,12 +152,12 @@ fun SettingsSubScreen(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp),
             ) {
                 when (screenKey) {
                     "devices", "account", "privacy", "chat" -> SettingsAccountSection(screenKey, state, vm)
-                    "appearance", "colors", "doodles" -> SettingsAppearanceSection(screenKey, state, vm)
+                    "appearance", "colors", "doodles" -> SettingsAppearanceSection(screenKey, state, vm, scrollState)
                     "notify", "storage", "net", "applock" -> SettingsSystemSection(screenKey, state, vm)
                     else -> SettingsInfoSection(screenKey, state, vm)
                 }
