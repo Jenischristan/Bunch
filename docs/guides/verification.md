@@ -17,7 +17,7 @@ Covers UI state, formatting, workspace mapping and every ViewModel feature, with
 The same suite can verify auth, RLS, RPCs, Realtime, Storage and support persistence against Postgres. Start the local stack first (see [Quick start](../quick-start.md)), then:
 
 ```bash
-BUNCH_INTEGRATION=true ./gradlew :app:testDebugUnitTest --tests 'com.example.data.remote.SupabaseIntegrationTest'
+BUNCH_INTEGRATION=true ./gradlew :app:testDebugUnitTest --tests 'com.bunch.data.remote.SupabaseIntegrationTest'
 ```
 
 `SupabaseIntegrationTest` is skipped unless `BUNCH_INTEGRATION=true` is set and a stack is running. It creates temporary real accounts and removes them at the end, so nothing it leaves behind pollutes a development database.

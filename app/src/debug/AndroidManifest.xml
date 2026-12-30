@@ -3,7 +3,7 @@
     <application
         android:usesCleartextTraffic="true">
         <receiver
-            android:name="com.example.push.BunchPushDebugReceiver"
+            android:name="com.bunch.push.BunchPushDebugReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="com.bunch.messenger.DEBUG_PUSH" />

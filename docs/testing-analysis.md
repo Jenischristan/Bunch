@@ -4,7 +4,7 @@ Analysis of the existing testing setup, per the testing-setup skill.
 
 ## 1. Dependency Injection
 
-**None.** No Hilt, Koin, Dagger or Anvil anywhere (`grep -ri "hilt|koin|kapt|ksp"` finds zero hits). `BunchViewModel` is instantiated via the default `viewModel()` factory in `MainActivity.kt:71`; testability is achieved through the hand-written `InMemoryWorkspaceAdapter` fake (`app/src/test/java/com/example/fake/`), which implements the same `WorkspaceGateway` seam as the real adapter.
+**None.** No Hilt, Koin, Dagger or Anvil anywhere (`grep -ri "hilt|koin|kapt|ksp"` finds zero hits). `BunchViewModel` is instantiated via the default `viewModel()` factory in `MainActivity.kt:71`; testability is achieved through the hand-written `InMemoryWorkspaceAdapter` fake (`app/src/test/java/com/bunch/fake/`), which implements the same `WorkspaceGateway` seam as the real adapter.
 
 ## 2. Unit testing framework
 
@@ -66,7 +66,7 @@ No Espresso (no Views to wrap; `espresso-core` is declared in androidTest but un
 ```bash
 ./gradlew testDebugUnitTest assembleDebug                      # all unit + UI (Robolectric) tests
 BUNCH_INTEGRATION=true ./gradlew :app:testDebugUnitTest \
-  --tests 'com.example.data.remote.SupabaseIntegrationTest'    # integration vs local Supabase
+  --tests 'com.bunch.data.remote.SupabaseIntegrationTest'    # integration vs local Supabase
 ./gradlew connectedDebugAndroidTest                            # instrumented (currently template only)
 ```
 

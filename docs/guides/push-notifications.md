@@ -47,8 +47,8 @@ To deliver live pushes:
 ## Testing
 
 ```bash
-./gradlew testDebugUnitTest --tests 'com.example.push.*'   # policy, channels, service
-BUNCH_INTEGRATION=true ./gradlew :app:testDebugUnitTest --tests 'com.example.data.remote.SupabasePushIntegrationTest'
+./gradlew testDebugUnitTest --tests 'com.bunch.push.*'   # policy, channels, service
+BUNCH_INTEGRATION=true ./gradlew :app:testDebugUnitTest --tests 'com.bunch.data.remote.SupabasePushIntegrationTest'
 ```
 
 The integration test creates temporary accounts and verifies direct/group mute, unmute,
@@ -61,7 +61,7 @@ Debug builds include an exported `BunchPushDebugReceiver` that runs the real
 
 ```bash
 adb shell 'am broadcast -a com.bunch.messenger.DEBUG_PUSH \
-  -n com.bunch.messenger/com.example.push.BunchPushDebugReceiver \
+  -n com.bunch.messenger/com.bunch.push.BunchPushDebugReceiver \
   --es chat_id test-chat --es sender_name "Ada Lovelace" --es body "Hello from Bunch"'
 ```
 

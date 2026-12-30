@@ -2,7 +2,7 @@
 
 One entry per public export of the Workspace domain, plus the migration inventory. Every other page links here instead of restating these facts.
 
-## `com.example.workspace` — the domain seam
+## `com.bunch.workspace` — the domain seam
 
 ### WorkspaceGateway {#workspacegateway}
 

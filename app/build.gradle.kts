@@ -15,7 +15,7 @@ if (file("google-services.json").exists()) {
 }
 
 android {
-  namespace = "com.example"
+  namespace = "com.bunch"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
@@ -131,7 +131,12 @@ dependencies {
   implementation(platform(libs.androidx.compose.bom))
   implementation(platform(libs.supabase.bom))
   implementation(platform(libs.firebase.bom))
-  implementation(libs.firebase.messaging)
+  // play-services-basement / play-services-base transitively pull in
+  // androidx.fragment:fragment:1.1.0, which trips lint's
+  // InvalidFragmentVersionForActivityResult on androidx.activity. The app does not use Fragment.
+  implementation(libs.firebase.messaging) {
+    exclude(group = "androidx.fragment", module = "fragment")
+  }
   implementation(libs.supabase.auth)
   implementation(libs.supabase.postgrest)
   implementation(libs.supabase.realtime)

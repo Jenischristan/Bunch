@@ -46,7 +46,7 @@ See [`docs/quick-start.md`](docs/quick-start.md) for details.
 Optional integration tests against a real local Supabase stack:
 
 ```bash
-BUNCH_INTEGRATION=true ./gradlew :app:testDebugUnitTest --tests 'com.example.data.remote.SupabaseIntegrationTest'
+BUNCH_INTEGRATION=true ./gradlew :app:testDebugUnitTest --tests 'com.bunch.data.remote.SupabaseIntegrationTest'
 ```
 
 No DI framework is used: tests swap the `WorkspaceGateway` seam for `InMemoryWorkspaceAdapter`. See [`AGENTS.md`](AGENTS.md) and [`docs/guides/verification.md`](docs/guides/verification.md).

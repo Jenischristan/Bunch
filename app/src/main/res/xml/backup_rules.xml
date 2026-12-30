@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Device-local preferences hold the AppLock PIN hash and per-install DeviceKey;
-     neither should be restored onto another device. -->
+     the Supabase session manager's prefs hold live auth tokens. Neither should be
+     restored onto another device. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="bunch_lagoon_prefs.xml" />
+    <exclude domain="sharedpref" path="com.bunch.messenger_preferences.xml" />
+    <exclude domain="sharedpref" path="com.bunch.messenger.alt_preferences.xml" />
 </full-backup-content>
