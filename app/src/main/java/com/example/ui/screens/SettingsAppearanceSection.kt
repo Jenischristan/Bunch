@@ -8,7 +8,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -51,12 +50,11 @@ internal fun SettingsAppearanceSection(
     screenKey: String,
     state: BunchUiState,
     vm: BunchViewModel,
-    scrollState: ScrollState = rememberScrollState(),
 ) {
     val colors = BunchTheme.colors
     val s = state.settings
     val onSelectScheme: (AppColorScheme) -> Unit = { scheme ->
-        if (!scrollState.isScrollInProgress) vm.applyColorScheme(scheme.label)
+        vm.applyColorScheme(scheme.label)
     }
     when (screenKey) {
         "appearance" -> {
@@ -188,9 +186,7 @@ internal fun SettingsAppearanceSection(
                         .heightIn(min = 76.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (selected) colors.fill else Color.Transparent)
-                        .colorSchemeChoice(selected) {
-                            if (!scrollState.isScrollInProgress) vm.applyAppIcon(option)
-                        }
+                        .colorSchemeChoice(selected) { vm.applyAppIcon(option) }
                         .testTag("app_icon_row_$option")
                         .padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,

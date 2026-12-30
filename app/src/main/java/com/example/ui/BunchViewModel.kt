@@ -266,8 +266,9 @@ class BunchViewModel(
                 extraContacts = w.extraContacts,
                 blockedNames = w.blockedNames,
                 devices = w.devices,
-                // Device-local theme choices survive sign-out.
-                settings = if (event is WorkspaceEvent.SignedOut) s.settings else w.settings,
+                // Only a server snapshot brings new settings. Other events hold the copy from the
+                // last snapshot, which would briefly undo a choice the user has just made.
+                settings = if (event is WorkspaceEvent.SnapshotLoaded) w.settings else s.settings,
             )
         }
         if (event is WorkspaceEvent.IncomingMessage) notifyFromRealtime(event, _state.value)
@@ -320,13 +321,14 @@ class BunchViewModel(
     }
 
     internal fun applyRemoteWorkspace(ws: WorkspaceSnapshot) {
-        // Theme, colour scheme and doodle style are device-local only: never let a
-        // remote workspace refresh overwrite what this device has chosen.
+        // Theme, colour scheme, doodle style and app icon are device-local only:
+        // never let a remote workspace refresh overwrite what this device has chosen.
         val synced = ws.copy(
             settings = ws.settings.copy(
                 themeMode = localThemeMode(),
                 colorScheme = store.loadColorScheme(),
                 doodleStyle = store.loadDoodleStyle(),
+                appIcon = store.loadAppIcon(),
                 hasPass = true,
             ),
         )
