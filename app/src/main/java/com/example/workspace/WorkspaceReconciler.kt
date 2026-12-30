@@ -6,6 +6,7 @@ import com.example.data.DELETED_MESSAGE_TEXT
 import com.example.data.MsgStatus
 import com.example.data.formatDateHeader
 import com.example.data.formatTime24
+import com.example.data.parseIsoTimestamp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -21,6 +22,8 @@ class WorkspaceReconciler(
     fun reconcile(state: WorkspaceState, event: WorkspaceEvent): Reconciliation = when (event) {
         is WorkspaceEvent.SnapshotLoaded -> loadSnapshot(state, event)
         is WorkspaceEvent.IncomingMessage -> incomingMessage(state, event)
+        is WorkspaceEvent.LoadingOlderMessages -> loadingOlderMessages(state, event)
+        is WorkspaceEvent.OlderMessagesLoaded -> olderMessagesLoaded(state, event)
         is WorkspaceEvent.MessageStatusChanged -> messageStatusChanged(state, event)
         is WorkspaceEvent.SupportHistoryLoaded -> supportHistoryLoaded(state, event)
         is WorkspaceEvent.LocalMessageSent -> localMessageSent(state, event.send)
@@ -46,7 +49,10 @@ class WorkspaceReconciler(
         val ws = event.workspace
         val hidden = state.hiddenMessageIds + ws.hiddenMessageIds
         val chats = ws.chats.map { chat ->
-            deriveSummary(chat, projectHistory(chat.id, chat.history.orEmpty(), state, hidden))
+            deriveSummary(
+                chat.copy(loadingOlderHistory = false),
+                projectHistory(chat.id, chat.history.orEmpty(), state, hidden),
+            )
         }
         val support = state.chats.firstOrNull { it.isSupport }
             ?.takeIf { !it.history.isNullOrEmpty() || event.activeChatId == SUPPORT_CHAT_ID }
@@ -113,6 +119,73 @@ class WorkspaceReconciler(
             }
         }
         return Reconciliation(replaceChat(state, updated), effects)
+    }
+
+    private fun loadingOlderMessages(
+        state: WorkspaceState,
+        event: WorkspaceEvent.LoadingOlderMessages,
+    ): Reconciliation {
+        val chat = state.chats.firstOrNull { it.id == event.chatId }
+            ?: return Reconciliation(state)
+        return Reconciliation(
+            replaceChat(state, chat.copy(loadingOlderHistory = event.loading)),
+        )
+    }
+
+    private fun olderMessagesLoaded(
+        state: WorkspaceState,
+        event: WorkspaceEvent.OlderMessagesLoaded,
+    ): Reconciliation {
+        val chat = state.chats.firstOrNull { it.id == event.chatId }
+            ?: return Reconciliation(state)
+        if (event.messages.isEmpty()) {
+            return Reconciliation(
+                replaceChat(state, chat.copy(hasMoreHistory = event.hasMore, loadingOlderHistory = false)),
+            )
+        }
+        val existing = chat.history.orEmpty()
+        val knownIds = existing.map { it.id }.toSet()
+        val prepended = event.messages.filterNot { it.id in knownIds }
+        if (prepended.isEmpty()) {
+            return Reconciliation(
+                replaceChat(state, chat.copy(hasMoreHistory = event.hasMore, loadingOlderHistory = false)),
+            )
+        }
+        val now = clock()
+        val combined = prepended.map { m ->
+            val ms = parseIsoTimestamp(m.createdAt)
+            m.copy(dateHeader = ms?.let { formatDateHeader(it, now) } ?: m.dateHeader)
+        } + existing
+        val projected = projectHistory(
+            event.chatId,
+            combined,
+            state,
+            state.hiddenMessageIds,
+        )
+        val history = recomputeDateHeaders(projected, now)
+        val updated = deriveSummary(
+            chat.copy(hasMoreHistory = event.hasMore, loadingOlderHistory = false),
+            history,
+        )
+        return Reconciliation(replaceChat(state, updated))
+    }
+
+    /** Keeps day headers consistent where an older page meets the loaded page. */
+    private fun recomputeDateHeaders(history: List<ChatMessage>, nowMs: Long): List<ChatMessage> {
+        var prevHeader: String? = null
+        return history.map { m ->
+            val ms = parseIsoTimestamp(m.createdAt)
+            if (ms == null) {
+                // Local-only messages keep their existing header.
+                if (m.dateHeader != null) prevHeader = m.dateHeader
+                m
+            } else {
+                val header = formatDateHeader(ms, nowMs)
+                val effective = header.takeIf { it != prevHeader }
+                prevHeader = header
+                m.copy(dateHeader = effective)
+            }
+        }
     }
 
     private fun messageStatusChanged(

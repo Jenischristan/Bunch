@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.content.Context
+import android.util.Log
 import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -28,6 +29,8 @@ import com.example.push.PushPolicy
 import com.example.push.PushRegistrarHolder
 import com.example.push.PushRuntime
 import com.example.ui.theme.AppColorScheme
+import com.example.workspace.MESSAGES_PAGE_SIZE
+import com.example.workspace.MessageCursor
 import com.example.workspace.WorkspaceCommand
 import com.example.workspace.WorkspaceEffect
 import com.example.workspace.WorkspaceEvent
@@ -462,6 +465,33 @@ class BunchViewModel(
         dispatch(if (event is WorkspaceEvent.IncomingMessage) event.copy(activeChatId = _state.value.activeChatId) else event)
     }
 
+    /** Loads the next older page when the user scrolls to the top of a chat. */
+    fun loadOlderMessages(chatId: String) {
+        val gw = gateway ?: return
+        if (!remoteSessionActive) return
+        val chat = workspace.chats.firstOrNull { it.id == chatId } ?: return
+        if (!chat.hasMoreHistory || chat.loadingOlderHistory) return
+        val oldest = chat.history.orEmpty().firstOrNull { it.createdAt.isNotBlank() } ?: return
+        dispatch(WorkspaceEvent.LoadingOlderMessages(chatId, true))
+        viewModelScope.launch {
+            try {
+                val page = gw.loadOlderMessages(
+                    chatId = chatId,
+                    before = MessageCursor(oldest.createdAt, oldest.id),
+                    userIdToName = { workspace.userIdToName },
+                    limit = MESSAGES_PAGE_SIZE,
+                )
+                dispatch(WorkspaceEvent.OlderMessagesLoaded(chatId, page.messages, page.hasMore))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("BunchViewModel", "Failed to load older messages for $chatId", e)
+                dispatch(WorkspaceEvent.LoadingOlderMessages(chatId, false))
+                showToast("Couldn’t load older messages")
+            }
+        }
+    }
+
     internal fun scheduleRemoteRefresh() {
         if (!remoteSessionActive) return
         remoteRefreshJob?.cancel()
@@ -477,8 +507,9 @@ class BunchViewModel(
             val result = gw.syncWorkspace(deviceKey)
             applyRemoteWorkspace(result.snapshot)
             dispatch(WorkspaceEvent.SupportHistoryLoaded(result.supportHistory, _state.value.activeChatId))
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // Keep the last known UI state when the connection drops.
+            Log.w("BunchViewModel", "Workspace refresh failed", e)
         }
     }
 

@@ -1,5 +1,8 @@
 package com.example.fake
 
+import com.example.workspace.MESSAGES_PAGE_SIZE
+import com.example.workspace.MessageCursor
+import com.example.workspace.MessagePage
 import com.example.workspace.WorkspaceCommand
 import com.example.workspace.WorkspaceEvent
 import com.example.workspace.WorkspaceGateway
@@ -329,6 +332,76 @@ class InMemoryWorkspaceAdapter : WorkspaceGateway {
         requireOnline()
         loadWorkspaceCalls++
         val meId = me()
+        val order = messageInsertionOrder()
+        val pages = mutableMapOf<String, Pair<List<MessageDto>, Boolean>>()
+        members.filter { it.user_id == meId && !it.is_hidden }.map { it.chat_id }.distinct().forEach { chatId ->
+            val newestFirst = messages.values.filter { it.chat_id == chatId }
+                .sortedWith(messageCursorComparator(order))
+            val hasMore = newestFirst.size > MESSAGES_PAGE_SIZE
+            pages[chatId] = newestFirst.take(MESSAGES_PAGE_SIZE).asReversed() to hasMore
+        }
+        val pageMessages = pages.values.flatMap { it.first }
+        val pageIds = pageMessages.map { it.id }.toSet()
+        return workspaceSnapshot(
+            messageRows = pageMessages.sortedBy { parseTimestamp(it.created_at) ?: 0L },
+            reactions = reactions.filter { it.message_id in pageIds },
+            hasMoreByChat = pages.mapValues { it.value.second },
+            currentDeviceKey = currentDeviceKey,
+        )
+    }
+
+    override suspend fun loadOlderMessages(
+        chatId: String,
+        before: MessageCursor,
+        userIdToName: () -> Map<String, String>,
+        limit: Int,
+    ): MessagePage {
+        requireOnline()
+        val meId = me()
+        val pageSize = limit.coerceIn(1, MESSAGES_PAGE_SIZE)
+        val order = messageInsertionOrder()
+        val beforeMs = parseTimestamp(before.createdAt) ?: 0L
+        val beforeOrder = order[before.id] ?: -1
+        val newestFirst = messages.values.filter { it.chat_id == chatId }
+            .filter { m ->
+                val ms = parseTimestamp(m.created_at) ?: 0L
+                ms < beforeMs || (ms == beforeMs && (order[m.id] ?: -1) < beforeOrder)
+            }
+            .sortedWith(messageCursorComparator(order))
+        val hasMore = newestFirst.size > pageSize
+        val page = newestFirst.take(pageSize).asReversed()
+        val clearedAt = members.firstOrNull { it.chat_id == chatId && it.user_id == meId }
+            ?.cleared_at?.let(::parseTimestamp)
+        val visible = if (clearedAt == null) page else page.filter { m ->
+            (parseTimestamp(m.created_at) ?: 0L) > clearedAt
+        }
+        if (visible.isEmpty()) return MessagePage(emptyList(), hasMore)
+        val ids = visible.map { it.id }.toSet()
+        val snapshot = workspaceSnapshot(
+            messageRows = visible,
+            reactions = reactions.filter { it.message_id in ids },
+            hasMoreByChat = emptyMap(),
+            currentDeviceKey = currentDeviceKey,
+        )
+        val history = snapshot.chats.firstOrNull { it.id == chatId }?.history.orEmpty()
+        return MessagePage(history, hasMore)
+    }
+
+    /** Ties use insertion order so same-millisecond server notices stay deterministic. */
+    private fun messageInsertionOrder(): Map<String, Int> =
+        messages.keys.withIndex().associate { it.value to it.index }
+
+    private fun messageCursorComparator(order: Map<String, Int>) =
+        compareByDescending<MessageDto> { parseTimestamp(it.created_at) ?: 0L }
+            .thenByDescending { order[it.id] ?: -1 }
+
+    private fun workspaceSnapshot(
+        messageRows: List<MessageDto>,
+        reactions: List<ReactionDto>,
+        hasMoreByChat: Map<String, Boolean>,
+        currentDeviceKey: String?,
+    ): WorkspaceSnapshot {
+        val meId = me()
         // Mirror private.can_view_profile: own profile, linked contacts and shared chat members.
         val linkedContactIds = contacts.values.filter { it.owner_id == meId && it.contact_id != null }
             .mapNotNull { it.contact_id }.toSet()
@@ -343,8 +416,8 @@ class InMemoryWorkspaceAdapter : WorkspaceGateway {
             },
             chats = chats.values.toList(),
             members = members.toList(),
-            messages = messages.values.sortedBy { it.created_at },
-            reactions = reactions.toList(),
+            messages = messageRows,
+            reactions = reactions,
             contacts = contacts.values.toList(),
             settingsRow = settings[meId],
             devices = devices.filter { it.user_id == meId },
@@ -352,6 +425,7 @@ class InMemoryWorkspaceAdapter : WorkspaceGateway {
             presence = onlineUsers.map { PresenceDto(it, true, nowIso()) },
             hiddenMessageIds = hiddenMessages[meId].orEmpty().toSet(),
             currentDeviceKey = currentDeviceKey ?: this.currentDeviceKey,
+            hasMoreByChat = hasMoreByChat,
         )
     }
 
@@ -359,7 +433,9 @@ class InMemoryWorkspaceAdapter : WorkspaceGateway {
         requireOnline()
         val meId = me()
         val rows = supportMessages.filter { it.userId == meId && it.thread == "support" }
-            .sortedBy { it.createdAt }
+            .sortedByDescending { parseTimestamp(it.createdAt) ?: 0L }
+            .take(1000)
+            .asReversed()
         var prevHeader: String? = null
         return rows.map { row ->
             val header = parseTimestamp(row.createdAt)?.let { formatDateHeader(it) }
@@ -372,6 +448,7 @@ class InMemoryWorkspaceAdapter : WorkspaceGateway {
                 time = formatTime24(parseTimestamp(row.createdAt) ?: System.currentTimeMillis()),
                 status = MsgStatus.SENT,
                 isSecurityAlert = row.meta?.get("kind")?.jsonPrimitive?.content == "new_device_login",
+                createdAt = row.createdAt,
             )
             prevHeader = header
             msg

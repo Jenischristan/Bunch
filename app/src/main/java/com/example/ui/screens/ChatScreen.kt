@@ -48,6 +48,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -132,10 +134,28 @@ fun ChatScreen(
         if (uris.isNotEmpty()) activeAttachSheet = null
     }
 
-    // Scroll to bottom when opening chat or sending a new message
+    var anchorId by remember(chat.id) { mutableStateOf<String?>(null) }
+    var lastHistorySize by remember(chat.id) { mutableIntStateOf(0) }
+    var initialScrollDone by remember(chat.id) { mutableStateOf(false) }
+
+    // Scroll to bottom when opening chat or sending a new message; keep the
+    // viewport anchored to the same bubble when older history is prepended.
     LaunchedEffect(chat.id, history.size, state.chatSearchQuery) {
-        if (history.isNotEmpty() && state.selectedMessageIndex == null) {
+        val prevSize = lastHistorySize
+        lastHistorySize = history.size
+        val anchor = anchorId
+        if (anchor != null && history.size > prevSize) {
+            val idx = history.indexOfFirst { it.id == anchor }
+            if (idx >= 0) listState.scrollToItem(idx)
+            anchorId = null
+        } else if (history.isNotEmpty() && state.selectedMessageIndex == null && anchor == null) {
             listState.scrollToItem(history.lastIndex)
+            initialScrollDone = true
+        }
+    }
+    LaunchedEffect(chat.loadingOlderHistory) {
+        if (!chat.loadingOlderHistory && anchorId != null && history.size == lastHistorySize) {
+            anchorId = null
         }
     }
 
@@ -156,6 +176,16 @@ fun ChatScreen(
     val visibleEntries = remember(history, q) {
         history.mapIndexed { idx, m -> idx to m }
             .filter { (_, m) -> q.isEmpty() || m.text.contains(q, ignoreCase = true) }
+    }
+
+    val firstVisibleIndex by remember { derivedStateOf { listState.firstVisibleItemIndex } }
+    LaunchedEffect(firstVisibleIndex, chat.hasMoreHistory, chat.loadingOlderHistory, q, chat.id, initialScrollDone) {
+        if (initialScrollDone && q.isEmpty() && chat.hasMoreHistory && !chat.loadingOlderHistory &&
+            firstVisibleIndex <= 3 && visibleEntries.isNotEmpty()
+        ) {
+            anchorId = visibleEntries.getOrNull(listState.firstVisibleItemIndex)?.second?.id
+            vm.loadOlderMessages(chat.id)
+        }
     }
 
     Box(
@@ -369,6 +399,18 @@ fun ChatScreen(
                             )
                         }
                     }
+                }
+                if (chat.loadingOlderHistory) {
+                    Text(
+                        text = "Loading earlier messages…",
+                        color = colors.soft,
+                        fontFamily = HankenGrotesk,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 8.dp)
+                            .testTag("chat_loading_older"),
+                    )
                 }
             }
 

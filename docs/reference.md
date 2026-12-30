@@ -6,15 +6,16 @@ One entry per public export of the Workspace domain, plus the migration inventor
 
 ### WorkspaceGateway {#workspacegateway}
 
-The single domain seam over the signed-in **Workspace** (§1 of [Learn](learn.md#1-workspace)). Seven members:
+The single domain seam over the signed-in **Workspace** (§1 of [Learn](learn.md#1-workspace)). Eight members:
 
 | Member | What it does |
 | --- | --- |
 | `awaitSession()` | Resolves to the current user id, or null if signed out. |
 | `currentUserId()` | Synchronous view of the signed-in user id. |
 | `isSessionValid()` | Whether the stored auth session still works. |
-| `syncWorkspace(deviceKey)` | Full pull: returns [`WorkspaceSyncResult`](#result-types). |
-| `loadSupportHistory()` | Full history of the **Support thread**. |
+| `syncWorkspace(deviceKey)` | Pulls the newest `MESSAGES_PAGE_SIZE` (50) messages per chat plus workspace metadata; returns [`WorkspaceSyncResult`](#result-types). |
+| `loadOlderMessages(chatId, before, userIdToName, limit)` | Loads the next older keyset page for one chat; returns a `MessagePage(messages, hasMore)`. |
+| `loadSupportHistory()` | Newest 1,000 rows of the **Support thread**. |
 | `submit(command)` | Applies one [`WorkspaceCommand`](#workspacecommand); returns [`WorkspaceResult`](#workspaceresult) only when the caller needs a value back. |
 | `observeEvents(nameMap)` | The [`WorkspaceEvent`](#workspaceevent) stream; takes a resolver so Realtime events arrive already named. |
 
@@ -45,6 +46,7 @@ Everything the UI needs to render the signed-in account: profile fields, chats, 
 
 - `WorkspaceResult` — `Text`, `Flag`, `ProfileLookup`; returned only by the rare `submit` calls that need a value back.
 - `WorkspaceSyncResult` — the pulled `WorkspaceSnapshot` plus support history.
+- `MESSAGES_PAGE_SIZE`, `MessageCursor`, `MessagePage` — per-chat history paging types, kept below PostgREST's `max_rows = 1000`.
 - `Tombstone`, `PendingSend` — the local-only message records from [Learn](learn.md).
 
 ## Adapters

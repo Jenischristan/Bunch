@@ -839,6 +839,38 @@ class BunchViewModelTest {
         }
     }
 
+    @Test
+    fun `loads newest message page and pages older history on demand`() = runTest {
+        signUpAda()
+        val chatId = backend.createDirectChat(backend.currentUserId()!!)
+        val expected = (1..120).map { i ->
+            ChatMessage(id = "msg-$i", isMe = true, text = "Message $i", time = "12:00", status = MsgStatus.SENT)
+        }
+        for (msg in expected) {
+            backend.sendMessage(msg, chatId)
+        }
+
+        vm.refreshRemoteWorkspace()
+        val initial = vm.state.value.chats.single { it.id == chatId }
+        assertEquals(50, initial.history!!.size)
+        assertEquals("Message 120", initial.lastMessage)
+        assertEquals("Message 71", initial.history!!.first().text)
+        assertTrue(initial.hasMoreHistory)
+
+        var guard = 0
+        while (vm.state.value.chats.first { it.id == chatId }.hasMoreHistory && guard++ < 10) {
+            vm.loadOlderMessages(chatId)
+            flush()
+        }
+        val full = vm.state.value.chats.first { it.id == chatId }
+        val fullHistory = full.history.orEmpty()
+        assertEquals(expected.map { it.text }, fullHistory.map { it.text })
+        assertFalse(full.hasMoreHistory)
+        assertFalse(full.loadingOlderHistory)
+        assertEquals(listOf("Today"), fullHistory.mapNotNull { it.dateHeader }.distinct())
+        assertEquals("Today", fullHistory.first().dateHeader)
+    }
+
     private suspend fun signUpAda() {
         vm.submitPhone("IN", "9000000020")
         flush()

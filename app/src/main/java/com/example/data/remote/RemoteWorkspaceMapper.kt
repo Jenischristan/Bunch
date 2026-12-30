@@ -30,6 +30,7 @@ internal object RemoteWorkspaceMapper {
         presence: List<PresenceDto> = emptyList(),
         hiddenMessageIds: Set<String> = emptySet(),
         currentDeviceKey: String? = null,
+        hasMoreByChat: Map<String, Boolean> = emptyMap(),
     ): WorkspaceSnapshot {
         val profileById = profiles.associateBy { it.id }
         val me = profileById[meId]
@@ -182,6 +183,7 @@ internal object RemoteWorkspaceMapper {
                 flares = flares,
                 history = history,
                 colorIndex = (chat.id.hashCode() and Int.MAX_VALUE) % 7,
+                hasMoreHistory = hasMoreByChat[chat.id] == true,
             )
         }.sortedWith(
             compareByDescending<ChatItem> { it.isPinned }

@@ -84,6 +84,8 @@ data class ChatMessage(
     val isSecurityAlert: Boolean = false,
     val isSystem: Boolean = false,
     val isDeleted: Boolean = false,
+    /** ISO-8601 creation timestamp from the server; blank for local-only sends. */
+    val createdAt: String = "",
 )
 
 @Immutable
@@ -116,6 +118,9 @@ data class ChatItem(
     val flares: Map<String, String> = emptyMap(),
     val history: List<ChatMessage>? = null,
     val colorIndex: Int = 0,
+    /** True when older messages exist on the server beyond the loaded page. */
+    val hasMoreHistory: Boolean = false,
+    val loadingOlderHistory: Boolean = false,
 )
 
 @Immutable

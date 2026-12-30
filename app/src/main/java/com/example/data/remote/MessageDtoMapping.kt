@@ -33,4 +33,5 @@ internal fun MessageDto.toChatMessage(
     reactions = reactions.groupingBy { it.emoji }.eachCount(),
     myReaction = reactions.firstOrNull { it.user_id == meId }?.emoji,
     isSystem = kind == "system",
+    createdAt = created_at,
 )

@@ -2,6 +2,9 @@ package com.example.data.remote
 
 import com.example.data.formatDateHeader
 import com.example.data.formatTime24
+import com.example.workspace.MESSAGES_PAGE_SIZE
+import com.example.workspace.MessageCursor
+import com.example.workspace.MessagePage
 import com.example.workspace.WorkspaceCommand
 import com.example.workspace.WorkspaceEvent
 import com.example.workspace.WorkspaceGateway
@@ -28,8 +31,11 @@ import io.github.jan.supabase.realtime.realtime
 import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.json.JsonObject
@@ -44,8 +50,19 @@ import androidx.compose.runtime.setValue
 
 
 
-internal data class Ten<A, B, C, D, E, F, G, H, I, J>(
-    val a: A, val b: B, val c: C, val d: D, val e: E, val f: F, val g: G, val h: H, val i: I, val j: J,
+private data class WorkspaceRows(
+    val profiles: List<ProfileDto>,
+    val chats: List<ChatDto>,
+    val members: List<ChatMemberDto>,
+    val messages: List<MessageDto>,
+    val reactions: List<ReactionDto>,
+    val contacts: List<ContactDto>,
+    val settingsRow: SettingsDto?,
+    val devices: List<DeviceDto>,
+    val blocks: List<BlockDto>,
+    val presence: List<PresenceDto>,
+    val deletedForMe: Set<String>,
+    val hasMoreByChat: Map<String, Boolean>,
 )
 
 internal const val ATTACHMENT_BUCKET = "chat-attachments"
@@ -255,48 +272,154 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
     suspend fun loadWorkspace(currentDeviceKey: String? = null): WorkspaceSnapshot {
         val meId = currentUserId() ?: error("Not signed in to Supabase")
         // Run independent PostgREST queries concurrently: over the internet this
-        // turns ~9 sequential round trips into a single round trip.
-        val tenth = kotlinx.coroutines.coroutineScope {
-                val profilesDeferred = async { client.postgrest["visible_profiles"].select().decodeList<ProfileDto>() }
-                val chatsDeferred = async { client.postgrest["chats"].select().decodeList<ChatDto>() }
-                val membersDeferred = async { client.postgrest["chat_members"].select().decodeList<ChatMemberDto>() }
-                val messagesDeferred = async {
-                    client.postgrest["messages"].select { order("created_at", Order.ASCENDING) }
-                        .decodeList<MessageDto>()
-                }
-                val reactionsDeferred = async { client.postgrest["message_reactions"].select().decodeList<ReactionDto>() }
-                val contactsDeferred = async { client.postgrest["contacts"].select().decodeList<ContactDto>() }
-                val settingsDeferred = async {
-                    client.postgrest["user_settings"].select { filter { eq("user_id", meId) } }
-                        .decodeSingleOrNull<SettingsDto>()
-                }
-                val devicesDeferred = async { client.postgrest["user_devices"].select().decodeList<DeviceDto>() }
-                val blocksDeferred = async { client.postgrest["user_blocks"].select().decodeList<BlockDto>() }
-                val presenceDeferred = async { client.postgrest["user_presence"].select().decodeList<PresenceDto>() }
-                val deletedDeferred = async {
-                    runCatching {
-                        client.postgrest["deleted_messages"].select {
-                            filter { eq("user_id", meId) }
-                        }.decodeList<DeletedMessageDto>().map { it.message_id }.toSet()
-                    }.getOrDefault(emptySet())
-                }
-                Ten(
-                    profilesDeferred.await(),
-                    chatsDeferred.await(),
-                    membersDeferred.await(),
-                    messagesDeferred.await(),
-                    reactionsDeferred.await(),
-                    contactsDeferred.await(),
-                    settingsDeferred.await(),
-                    devicesDeferred.await(),
-                    blocksDeferred.await(),
-                    presenceDeferred.await() to deletedDeferred.await(),
-                )
+        // turns the sequential round trips into a single round trip.
+        val rows = coroutineScope {
+            val profilesDeferred = async { client.postgrest["visible_profiles"].select().decodeList<ProfileDto>() }
+            val chatsDeferred = async { client.postgrest["chats"].select().decodeList<ChatDto>() }
+            val membersDeferred = async { client.postgrest["chat_members"].select().decodeList<ChatMemberDto>() }
+            val contactsDeferred = async { client.postgrest["contacts"].select().decodeList<ContactDto>() }
+            val settingsDeferred = async {
+                client.postgrest["user_settings"].select { filter { eq("user_id", meId) } }
+                    .decodeSingleOrNull<SettingsDto>()
             }
-        val (profiles, chats, members, messages, reactions, contacts, settingsRow, devices, blocks, presenceAndDeleted) = tenth
-        val (presence, deletedForMe) = presenceAndDeleted
+            val devicesDeferred = async { client.postgrest["user_devices"].select().decodeList<DeviceDto>() }
+            val blocksDeferred = async { client.postgrest["user_blocks"].select().decodeList<BlockDto>() }
+            val presenceDeferred = async { client.postgrest["user_presence"].select().decodeList<PresenceDto>() }
+            val deletedDeferred = async {
+                runCatching {
+                    client.postgrest["deleted_messages"].select {
+                        filter { eq("user_id", meId) }
+                    }.decodeList<DeletedMessageDto>().map { it.message_id }.toSet()
+                }.getOrDefault(emptySet())
+            }
 
-        // Hydrate signed URLs for attachments saved by other clients (missing uriString).
+            val members = membersDeferred.await()
+            val myChatIds = members.filter { it.user_id == meId && !it.is_hidden }
+                .map { it.chat_id }.distinct()
+            // PostgREST caps a single response at max_rows = 1000. Fetching every
+            // message oldest-first dropped the newest ones past that cap, so load
+            // the newest bounded page per chat and page older ones on scroll.
+            val gate = Semaphore(8)
+            val pages = myChatIds.map { chatId ->
+                async {
+                    gate.withPermit {
+                        val latest = client.postgrest["messages"].select {
+                            filter { eq("chat_id", chatId) }
+                            order("created_at", Order.DESCENDING)
+                            order("id", Order.DESCENDING)
+                            limit(MESSAGES_PAGE_SIZE + 1L)
+                        }.decodeList<MessageDto>()
+                        chatId to (latest.take(MESSAGES_PAGE_SIZE).asReversed() to (latest.size > MESSAGES_PAGE_SIZE))
+                    }
+                }
+            }.awaitAll().toMap()
+            val messages = pages.values.flatMap { it.first }
+            val hasMoreByChat = pages.mapValues { it.value.second }
+
+            WorkspaceRows(
+                profiles = profilesDeferred.await(),
+                chats = chatsDeferred.await(),
+                members = members,
+                messages = messages,
+                reactions = loadReactionsForMessages(messages.map { it.id }),
+                contacts = contactsDeferred.await(),
+                settingsRow = settingsDeferred.await(),
+                devices = devicesDeferred.await(),
+                blocks = blocksDeferred.await(),
+                presence = presenceDeferred.await(),
+                deletedForMe = deletedDeferred.await(),
+                hasMoreByChat = hasMoreByChat,
+            )
+        }
+
+        return RemoteWorkspaceMapper.map(
+            meId = meId,
+            profiles = rows.profiles,
+            chats = rows.chats,
+            members = rows.members,
+            messages = hydrateAttachmentUrls(rows.messages),
+            reactions = rows.reactions,
+            contacts = rows.contacts,
+            settingsRow = rows.settingsRow,
+            devices = rows.devices,
+            blocks = rows.blocks,
+            presence = rows.presence,
+            hiddenMessageIds = rows.deletedForMe,
+            currentDeviceKey = currentDeviceKey,
+            hasMoreByChat = rows.hasMoreByChat,
+        )
+    }
+
+    /** Loads the next older page using the (created_at, id) keyset of the oldest loaded row. */
+    override suspend fun loadOlderMessages(
+        chatId: String,
+        before: MessageCursor,
+        userIdToName: () -> Map<String, String>,
+        limit: Int,
+    ): MessagePage {
+        val meId = currentUserId() ?: error("Not signed in to Supabase")
+        val pageSize = limit.coerceIn(1, MESSAGES_PAGE_SIZE)
+        val clearedAt = client.postgrest["chat_members"].select {
+            filter { eq("chat_id", chatId); eq("user_id", meId) }
+        }.decodeSingleOrNull<ChatMemberDto>()?.cleared_at
+        val rows = client.postgrest["messages"].select {
+            filter {
+                eq("chat_id", chatId)
+                or {
+                    lt("created_at", before.createdAt)
+                    and {
+                        eq("created_at", before.createdAt)
+                        lt("id", before.id)
+                    }
+                }
+            }
+            order("created_at", Order.DESCENDING)
+            order("id", Order.DESCENDING)
+            limit(pageSize + 1L)
+        }.decodeList<MessageDto>()
+        val hasMore = rows.size > pageSize
+        val clearedMs = clearedAt?.let(::parseTimestamp)
+        val visible = rows.take(pageSize).asReversed().let { page ->
+            if (clearedMs == null) page else page.filter { m ->
+                val ms = parseTimestamp(m.created_at)
+                ms == null || ms > clearedMs
+            }
+        }
+        if (visible.isEmpty()) return MessagePage(emptyList(), hasMore)
+        val hydrated = hydrateAttachmentUrls(visible)
+        val reactions = loadReactionsForMessages(hydrated.map { it.id })
+        val names = userIdToName()
+        val nowMs = System.currentTimeMillis()
+        return MessagePage(
+            messages = hydrated.map { dto ->
+                dto.toChatMessage(
+                    meId = meId,
+                    senderName = dto.sender_id?.let { names[it] }.orEmpty(),
+                    userIdToName = names,
+                    nowMs = nowMs,
+                    reactions = reactions.filter { it.message_id == dto.id },
+                )
+            },
+            hasMore = hasMore,
+        )
+    }
+
+    /** Reactions are queried in small chunks so a busy chat can't hit `max_rows`. */
+    private suspend fun loadReactionsForMessages(messageIds: List<String>): List<ReactionDto> {
+        if (messageIds.isEmpty()) return emptyList()
+        return coroutineScope {
+            messageIds.chunked(50).map { chunk ->
+                async {
+                    client.postgrest["message_reactions"].select {
+                        filter { isIn("message_id", chunk) }
+                    }.decodeList<ReactionDto>()
+                }
+            }.awaitAll().flatten()
+        }
+    }
+
+    /** Hydrate signed URLs for attachments saved by other clients (missing uriString). */
+    private suspend fun hydrateAttachmentUrls(messages: List<MessageDto>): List<MessageDto> {
         val paths = messages.mapNotNull { m ->
             RemoteJson.storagePath(m.file).takeIf { path ->
                 path != null && RemoteJson.decodeFile(m.file)?.uriString.isNullOrBlank()
@@ -309,27 +432,11 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
                     .associate { it.path to it.signedURL }
             }.getOrDefault(emptyMap())
         } else emptyMap()
-        val hydratedMessages = messages.map { m ->
+        return messages.map { m ->
             val p = RemoteJson.storagePath(m.file)
             val url = p?.let { urlByPath[it] }
             if (url != null) m.copy(file = RemoteJson.withSignedUrl(m.file, url)) else m
         }
-
-        return RemoteWorkspaceMapper.map(
-            meId = meId,
-            profiles = profiles,
-            chats = chats,
-            members = members,
-            messages = hydratedMessages,
-            reactions = reactions,
-            contacts = contacts,
-            settingsRow = settingsRow,
-            devices = devices,
-            blocks = blocks,
-            presence = presence,
-            hiddenMessageIds = deletedForMe,
-            currentDeviceKey = currentDeviceKey,
-        )
     }
 
     @kotlinx.serialization.Serializable
@@ -356,6 +463,7 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
             time = formatTime24(ms),
             status = MsgStatus.SENT,
             isSecurityAlert = dto.meta?.get("kind")?.jsonPrimitive?.content == "new_device_login",
+            createdAt = dto.created_at,
         )
     }
 
@@ -363,8 +471,9 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
         val meId = currentUserId() ?: error("Not signed in to Supabase")
         val rows = client.postgrest["support_messages"].select {
             filter { eq("user_id", meId); eq("thread", "support") }
-            order("created_at", Order.ASCENDING)
-        }.decodeList<SupportMessageDto>()
+            order("created_at", Order.DESCENDING)
+            limit(1000)
+        }.decodeList<SupportMessageDto>().asReversed()
         var prevHeader: String? = null
         return rows.map { row ->
             val header = parseTimestamp(row.created_at)?.let { formatDateHeader(it) }

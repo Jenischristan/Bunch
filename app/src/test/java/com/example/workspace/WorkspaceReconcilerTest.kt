@@ -4,6 +4,8 @@ import com.example.data.ChatItem
 import com.example.data.ChatMessage
 import com.example.data.DELETED_MESSAGE_TEXT
 import com.example.data.MsgStatus
+import com.example.data.formatDateHeader
+import com.example.data.parseIsoTimestamp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -24,6 +26,7 @@ class WorkspaceReconcilerTest {
         pinned: Boolean = false,
         isSystem: Boolean = false,
         isSecurityAlert: Boolean = false,
+        createdAt: String = "",
     ) = ChatMessage(
         id = id,
         dateHeader = dateHeader,
@@ -35,6 +38,7 @@ class WorkspaceReconcilerTest {
         pinned = pinned,
         isSystem = isSystem,
         isSecurityAlert = isSecurityAlert,
+        createdAt = createdAt,
     )
 
     private fun chat(
@@ -259,6 +263,48 @@ class WorkspaceReconcilerTest {
         val fresh = reconciler.reconcile(reload.state, WorkspaceEvent.SupportHistoryLoaded(listOf(oldAlert, newAlert), activeChatId = null))
         assertEquals(listOf(WorkspaceEffect.Toast("New sign-in detected — check Bunch")), fresh.effects)
         assertEquals(1, fresh.state.chats.single { it.isSupport }.unreadCount)
+    }
+
+    @Test
+    fun `older messages prepend in order with recomputed headers and tombstone projection`() {
+        val m0 = message("m0", "Two days ago", createdAt = "2023-11-12T10:00:00Z")
+        val m0b = message("m0b", "Two days ago later", createdAt = "2023-11-12T11:00:00Z")
+        val m1 = message("m1", "Yesterday", createdAt = "2023-11-13T10:00:00Z")
+        val m2 = message("m2", "Today", createdAt = "2023-11-14T10:00:00Z")
+        val loaded = reconciler.reconcile(
+            WorkspaceState(),
+            WorkspaceEvent.SnapshotLoaded(
+                snapshot(chat("c1", listOf(m2)), hidden = setOf("m1")),
+                activeChatId = "c1",
+            ),
+        ).state
+        val loading = reconciler.reconcile(loaded, WorkspaceEvent.LoadingOlderMessages("c1", true)).state
+        assertTrue(loading.chats.single().loadingOlderHistory)
+
+        val older = listOf(m0, m0b, m1)
+        val appended = reconciler.reconcile(
+            loading,
+            WorkspaceEvent.OlderMessagesLoaded("c1", older, hasMore = false),
+        ).state
+        val history = appended.chats.single().history!!
+        assertEquals(listOf("m0", "m0b", "m1", "m2"), history.map { it.id })
+        assertEquals(DELETED_MESSAGE_TEXT, history[2].text)
+        fun headerFor(msg: ChatMessage) = formatDateHeader(parseIsoTimestamp(msg.createdAt)!!, fixedNow)
+        assertEquals(
+            listOf(headerFor(m0), null, headerFor(m1), headerFor(m2)),
+            history.map { it.dateHeader },
+        )
+        assertFalse(appended.chats.single().hasMoreHistory)
+        assertFalse(appended.chats.single().loadingOlderHistory)
+        assertEquals("Today", appended.chats.single().lastMessage)
+
+        // Re-delivering the same page must not duplicate messages.
+        val repeat = reconciler.reconcile(
+            appended,
+            WorkspaceEvent.OlderMessagesLoaded("c1", older, hasMore = true),
+        ).state
+        assertEquals(listOf("m0", "m0b", "m1", "m2"), repeat.chats.single().history!!.map { it.id })
+        assertTrue(repeat.chats.single().hasMoreHistory)
     }
 
     @Test

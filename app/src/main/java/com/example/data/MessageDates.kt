@@ -1,9 +1,22 @@
 package com.example.data
 
 import java.text.SimpleDateFormat
+import java.time.Instant
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
+
+/** Parses server ISO-8601 timestamps without depending on transport/DTO types. */
+internal fun parseIsoTimestamp(raw: String?): Long? {
+    if (raw.isNullOrBlank()) return null
+    return runCatching { Instant.parse(raw).toEpochMilli() }.getOrNull()
+        ?: runCatching {
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSX", Locale.US)
+                .apply { timeZone = TimeZone.getTimeZone("UTC") }
+                .parse(raw)?.time
+        }.getOrNull()
+}
 
 internal fun formatTime24(ms: Long): String {
     val fmt = SimpleDateFormat("HH:mm", Locale.US)

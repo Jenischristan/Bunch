@@ -2,6 +2,7 @@ package com.example.data.remote
 
 import com.example.data.FileAttachment
 import com.example.data.MsgStatus
+import com.example.data.parseIsoTimestamp
 import com.example.data.PollData
 import com.example.data.PollOption
 import com.example.data.SharedContactData
@@ -16,10 +17,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.text.SimpleDateFormat
-import java.time.Instant
 import java.util.Calendar
 import java.util.Locale
-import java.util.TimeZone
 
 @Serializable
 data class ProfileDto(
@@ -281,15 +280,7 @@ object RemoteJson {
     }
 }
 
-internal fun parseTimestamp(raw: String?): Long? {
-    if (raw.isNullOrBlank()) return null
-    return runCatching { Instant.parse(raw).toEpochMilli() }.getOrNull()
-        ?: runCatching {
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSX", Locale.US)
-                .apply { timeZone = TimeZone.getTimeZone("UTC") }
-                .parse(raw)?.time
-        }.getOrNull()
-}
+internal fun parseTimestamp(raw: String?): Long? = parseIsoTimestamp(raw)
 
 internal fun formatBirthdayLong(iso: String?): String {
     if (iso.isNullOrBlank()) return ""

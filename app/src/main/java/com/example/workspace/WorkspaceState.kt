@@ -62,6 +62,14 @@ sealed interface WorkspaceEvent {
         val activeChatId: String?,
     ) : WorkspaceEvent
 
+    data class LoadingOlderMessages(val chatId: String, val loading: Boolean) : WorkspaceEvent
+
+    data class OlderMessagesLoaded(
+        val chatId: String,
+        val messages: List<ChatMessage>,
+        val hasMore: Boolean,
+    ) : WorkspaceEvent
+
     data class MessageStatusChanged(
         val chatId: String,
         val messageId: String,
