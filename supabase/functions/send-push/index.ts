@@ -103,6 +103,8 @@ async function sendFcm(token: string, job: Job, accessToken: string, projectId: 
             notification: {
               channel_id: "bunch_chat_messages",
               notification_priority: "PRIORITY_HIGH",
+              icon: "ic_stat_bunch",
+              color: "#6FDCEF",
             },
             ttl: "2419200s",
           },
