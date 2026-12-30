@@ -68,6 +68,7 @@ fun SettingsSubScreen(
         "appearance" -> "Appearance"
         "colors" -> "Color scheme"
         "doodles" -> "Chat doodles"
+        "icons" -> "App icon"
         "notify" -> "Notifications"
         "storage" -> "Storage and data"
         "net" -> "Network usage"
@@ -158,7 +159,7 @@ fun SettingsSubScreen(
             ) {
                 when (screenKey) {
                     "devices", "account", "privacy", "chat" -> SettingsAccountSection(screenKey, state, vm)
-                    "appearance", "colors", "doodles" -> SettingsAppearanceSection(screenKey, state, vm, scrollState)
+                    "appearance", "colors", "doodles", "icons" -> SettingsAppearanceSection(screenKey, state, vm, scrollState)
                     "notify", "storage", "net", "applock" -> SettingsSystemSection(
                         screenKey, state, vm, onRequestNotificationPermission,
                     )

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Centered inside the 66dp adaptive icon & Android 12+ splash safe zone -->
+    <group
+        android:translateX="24.39"
+        android:translateY="32.48"
+        android:scaleX="0.42"
+        android:scaleY="0.42">
+        <!-- Body & Ears -->
+        <path
+            android:fillColor="#FFDFBAA4"
+            android:pathData="M11,45 Q10,14 19,6 Q28,0 52,17 Q65,12 80,13 Q96,-4 104,2 Q117,14 120,40 Q134,62 124,82 Q110,101 70,102 Q18,103 11,77 Q6,62 11,45 Z" />
+        <!-- Inner Ears -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M23,42 Q23,22 28,18 L43,26 Q31,31 23,42 Z M87,22 Q101,11 105,15 Q110,22 108,33 Q99,24 87,22 Z" />
+        <!-- Whiskers -->
+        <path
+            android:pathData="M13,68 L1,66 M16,78 L5,83 M129,61 L140,56 M129,71 L140,75"
+            android:strokeColor="#FFDFBAA4"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="7" />
+        <!-- Smiling Eyes & Mouth -->
+        <path
+            android:pathData="M37,69 Q45,54 59,65 M87,59 Q100,45 108,60 M62,71 Q67,80 73,71 Q80,78 85,68"
+            android:strokeColor="#FF401C08"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="5" />
+    </group>
+</vector>

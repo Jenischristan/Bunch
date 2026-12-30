@@ -117,7 +117,13 @@ class MainActivity : ComponentActivity() {
             DisposableEffect(lifecycleOwner, vm) {
                 val observer = LifecycleEventObserver { _, event ->
                     when (event) {
-                        Lifecycle.Event.ON_STOP -> vm.onAppStopped()
+                        Lifecycle.Event.ON_STOP -> {
+                            vm.onAppStopped()
+                            // Swapping aliases in the foreground can close the app on some phones.
+                            if (!isChangingConfigurations) {
+                                AppIcons.sync(localContext, localStore.loadAppIcon(), localStore.loadColorScheme())
+                            }
+                        }
                         Lifecycle.Event.ON_START -> {
                             PushPermissionState.refresh(localContext)
                             vm.onAppStarted()

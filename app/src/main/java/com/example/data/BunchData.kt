@@ -14,7 +14,7 @@ object BunchOptions {
     val fontOptions = listOf("Small", "Medium", "Large")
     val emojiOptions = listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉")
     val themeOptions = listOf("System", "Light", "Dark")
-    val iconOptions = listOf("Lagoon", "Midnight", "Coral", "Mono")
+    val iconOptions = com.example.AppIcons.options
     val autoDownloadOptions = listOf("Always", "Wi-Fi only", "Never")
 
     val countries: List<CountryCode> = listOf(
@@ -105,6 +105,12 @@ class BunchLocalStore(context: Context) {
 
     fun saveAppLockTimeoutSec(seconds: Int) {
         prefs.edit().putInt("applock_timeout_sec", seconds).apply()
+    }
+
+    fun loadAppIcon(): String = prefs.getString("launcher_icon", "") ?: ""
+
+    fun saveAppIcon(label: String) {
+        prefs.edit().putString("launcher_icon", label).commit()
     }
 
     fun loadColorScheme(): String = prefs.getString("color_scheme", "Lagoon") ?: "Lagoon"

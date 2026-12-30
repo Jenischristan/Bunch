@@ -1,5 +1,13 @@
 package com.example.ui.screens
 
+import com.example.ui.applyAppIcon
+import com.example.AppIcons
+import androidx.core.graphics.drawable.toBitmap
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,7 +63,7 @@ internal fun SettingsAppearanceSection(
             SettingsRow("Theme", s.themeMode) { vm.openSettingOptionSheet("mode") }
             SettingsRow("Color scheme", s.colorScheme) { vm.openSettingsScreen("colors") }
             SettingsRow("Chat doodles", s.doodleStyle) { vm.openSettingsScreen("doodles") }
-            SettingsRow("App icon", s.appIcon) { vm.openSettingOptionSheet("icon") }
+            SettingsRow("App icon", com.example.AppIcons.label(s.appIcon)) { vm.openSettingsScreen("icons") }
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = "Quick colors",
@@ -155,6 +163,56 @@ internal fun SettingsAppearanceSection(
                             .clip(CircleShape)
                             .background(scheme.catFur),
                     )
+                }
+            }
+        }
+        "icons" -> {
+            val context = LocalContext.current
+            Text(
+                text = "Changes the Bunch icon on your home screen.",
+                color = colors.soft,
+                fontFamily = HankenGrotesk,
+                fontSize = 15.5.sp,
+                lineHeight = 22.sp,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+            )
+            AppIcons.options.forEach { option ->
+                val selected = option == AppIcons.label(s.appIcon)
+                val res = AppIcons.iconRes(option, s.colorScheme)
+                val preview = remember(res) {
+                    ContextCompat.getDrawable(context, res)!!.toBitmap(156, 156).asImageBitmap()
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 76.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) colors.fill else Color.Transparent)
+                        .colorSchemeChoice(selected) {
+                            if (!scrollState.isScrollInProgress) vm.applyAppIcon(option)
+                        }
+                        .testTag("app_icon_row_$option")
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Image(bitmap = preview, contentDescription = null, modifier = Modifier.size(52.dp))
+                    Text(
+                        text = option,
+                        color = colors.ink,
+                        fontFamily = HankenGrotesk,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                        fontSize = 18.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (selected) {
+                        Icon(
+                            imageVector = BunchIcons.CheckLine,
+                            contentDescription = "Selected",
+                            tint = colors.ink,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                 }
             }
         }

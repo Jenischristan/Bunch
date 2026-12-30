@@ -82,7 +82,6 @@ internal fun BunchViewModel.openSettingOptionSheetImpl(key: String) {
         "font" -> Triple("Font size", BunchOptions.fontOptions, st.fontSize)
         "emoji" -> Triple("Default reaction", BunchOptions.emojiOptions, st.defaultEmoji)
         "mode" -> Triple("Theme", BunchOptions.themeOptions, st.themeMode)
-        "icon" -> Triple("App icon", BunchOptions.iconOptions, st.appIcon)
         "dl" -> Triple("Auto-download files", BunchOptions.autoDownloadOptions, st.autoDownload)
         else -> return
     }
@@ -92,11 +91,6 @@ internal fun BunchViewModel.openSettingOptionSheetImpl(key: String) {
             SheetAction(if (opt == current) "✓ $opt" else opt) {
                 when (key) {
                     "mode" -> applyThemeModeSetting(opt)
-                    "icon" -> {
-                        _state.update { it.copy(settings = it.settings.copy(appIcon = opt)) }
-                        syncSettings()
-                        showToast("$opt icon selected")
-                    }
                     else -> {
                         _state.update { s ->
                             val cur = s.settings
@@ -295,3 +289,10 @@ internal fun BunchViewModel.backupAllChatsImpl() {
     syncSettings()
     exportChats(_state.value.chats)
     }
+
+internal fun BunchViewModel.applyAppIcon(label: String) {
+    store.saveAppIcon(label)
+    _state.update { it.copy(settings = it.settings.copy(appIcon = label)) }
+    syncSettings()
+    showToast("Icon updates when you leave the app")
+}
