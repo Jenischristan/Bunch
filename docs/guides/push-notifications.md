@@ -30,18 +30,19 @@ To deliver live pushes:
    `com.bunch.messenger.alt` for the second debug build), and download `google-services.json`
    into `app/google-services.json` (gitignored).
 2. Generate a Firebase service account JSON (Firebase console → Project settings → Service
-   accounts → Generate new private key) and set it as the Supabase Edge Function secret:
+   accounts → Generate new private key).
+   - **Local:** put it in `supabase/.env` (gitignored) as a single-line dotenv value:
+     `FCM_SERVICE_ACCOUNT_JSON='<json>'`, then run:
+     ```bash
+     supabase functions serve send-push --no-verify-jwt --env-file supabase/.env
+     ```
+   - **Supabase Cloud:** `supabase secrets set FCM_SERVICE_ACCOUNT_JSON="$(cat service-account.json)"`
+     and `supabase functions deploy send-push`.
 
-   ```bash
-   supabase secrets set FCM_SERVICE_ACCOUNT_JSON="$(cat service-account.json)"
-   ```
-
-3. Deploy and schedule the dispatcher (every minute on Supabase Cloud, or invoke manually
-   while testing):
-
-   ```bash
-   supabase functions deploy send-push
-   ```
+3. The `push_jobs_dispatch` trigger automatically calls `send-push` via `pg_net` whenever
+   jobs are queued (`http://kong:8000/functions/v1/send-push` locally; on Cloud set
+   `app.settings.functions_url` and `app.settings.service_role_key` if JWT verification is on).
+   You can also invoke `POST /functions/v1/send-push` manually to drain pending jobs.
 
 ## Testing
 

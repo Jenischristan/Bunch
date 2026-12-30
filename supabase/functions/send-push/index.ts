@@ -45,6 +45,7 @@ async function fcmAccessToken(sa: ServiceAccount): Promise<string> {
   })))
   const signingInput = `${header}.${claims}`
   const pem = sa.private_key
+    .replace(/\\n/g, "\n")
     .replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----/g, "")
     .replace(/\s/g, "")
   const keyBytes = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0))
@@ -101,7 +102,6 @@ async function sendFcm(token: string, job: Job, accessToken: string, projectId: 
           android: {
             notification: {
               channel_id: "bunch_chat_messages",
-              priority: "HIGH",
               notification_priority: "PRIORITY_HIGH",
             },
             ttl: "2419200s",
@@ -176,7 +176,9 @@ Deno.serve(async (req: Request) => {
     } catch (e) {
       failed++
       const message = String(e).slice(0, 400)
-      const isInvalidToken = message.includes("UNREGISTERED") || message.includes("INVALID_ARGUMENT")
+      const isInvalidToken = message.includes("UNREGISTERED") ||
+        message.includes("Requested entity was not found") ||
+        message.includes("Invalid registration token")
       await fetch(`${supabaseUrl}/rest/v1/push_notification_jobs?id=eq.${job.id}`, {
         method: "PATCH",
         headers,

@@ -221,3 +221,35 @@ drop trigger if exists messages_queue_push_notifications on public.messages;
 create trigger messages_queue_push_notifications
   after insert on public.messages
   for each row execute function public.queue_push_notifications();
+
+-- Automatically ask the send-push Edge Function to drain newly queued jobs via pg_net.
+-- Local Supabase reaches Kong on http://kong:8000; on Supabase Cloud set
+-- app.settings.functions_url (and app.settings.service_role_key if JWT verification is on).
+create or replace function public.dispatch_push_notifications()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_url text := coalesce(
+    nullif(current_setting('app.settings.functions_url', true), ''),
+    'http://kong:8000/functions/v1/send-push'
+  );
+  v_key text := nullif(current_setting('app.settings.service_role_key', true), '');
+begin
+  perform net.http_post(
+    url => v_url,
+    headers => jsonb_build_object('Content-Type', 'application/json') ||
+      case when v_key is not null then jsonb_build_object('Authorization', 'Bearer ' || v_key) else '{}'::jsonb end,
+    body => jsonb_build_object('source', 'push_notification_jobs'),
+    timeout_milliseconds => 10000
+  );
+  return new;
+end;
+$$;
+
+drop trigger if exists push_jobs_dispatch on public.push_notification_jobs;
+create trigger push_jobs_dispatch
+  after insert on public.push_notification_jobs
+  for each statement execute function public.dispatch_push_notifications();
