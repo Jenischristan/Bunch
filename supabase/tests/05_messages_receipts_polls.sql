@@ -4,7 +4,13 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(28);
+select plan(29);
+
+select is(
+  (select file_size_limit from storage.buckets where id = 'chat-attachments'),
+  104857600::bigint,
+  'Chat attachments allow files up to 100 MiB, including the reported 60 MB case'
+);
 
 insert into auth.users (id, instance_id, aud, role, phone, phone_confirmed_at, raw_user_meta_data, created_at, updated_at) values
   ('a5000000-0000-4000-8000-000000000001', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',

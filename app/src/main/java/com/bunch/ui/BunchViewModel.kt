@@ -137,6 +137,12 @@ class BunchViewModel(
     )
     val state: StateFlow<BunchUiState> = _state.asStateFlow()
 
+    /**
+     * Per-message attachment downloads, kept separate from the main Workspace UI state.
+     */
+    internal val _downloads = MutableStateFlow<Map<String, AttachmentDownload>>(emptyMap())
+    val downloads: StateFlow<Map<String, AttachmentDownload>> = _downloads.asStateFlow()
+
     internal var toastJob: Job? = null
     internal var pendingPushChatId: String? = null
     internal var splashDone = false
@@ -159,7 +165,14 @@ class BunchViewModel(
         store.loadCachedWorkspaceUserId()?.let { cachedUserId ->
             store.loadCachedWorkspace(cachedUserId)?.let { raw ->
                 WorkspaceCache.decode(raw)?.let { cached ->
-                    applyRemoteWorkspace(cached.snapshot)
+                    // Presence is only meaningful while the server connection is live. Never
+                    // render a cached online dot while the first sync is still in flight.
+                    val cachedSnapshot = cached.snapshot.copy(
+                        chats = cached.snapshot.chats.map { chat ->
+                            if (chat.isOnline) chat.copy(isOnline = false) else chat
+                        },
+                    )
+                    applyRemoteWorkspace(cachedSnapshot)
                     dispatch(WorkspaceEvent.SupportHistoryLoaded(cached.supportHistory, null))
                 }
             }
@@ -230,19 +243,28 @@ class BunchViewModel(
                         }
                     }
                     val hasCachedChats = _state.value.chats.isNotEmpty()
+                    val wasOffline = _state.value.isOffline
                     updateUiState {
                         it.copy(
                             showSplash = false,
                             showOnboarding = false,
                             previewMode = if (hasCachedChats) PreviewMode.NORMAL else PreviewMode.ERROR,
                             isOffline = true,
+                            chats = if (it.chats.any { c -> c.isOnline }) {
+                                it.chats.map { c -> if (c.isOnline) c.copy(isOnline = false) else c }
+                            } else it.chats,
                             // Starting offline must not skip the device PIN gate.
                             appLockMode = if (it.appLockEnabled) AppLockMode.UNLOCK else it.appLockMode,
                             appLockError = "",
                             backendError = "Can’t reach the backend: ${lastError?.message?.take(80) ?: "connection error"}",
                         )
                     }
-                    showToast(if (hasCachedChats) "Offline — showing saved chats" else "Can’t reach the backend")
+                    if (!wasOffline) {
+                        showToast(if (hasCachedChats) "Offline — showing saved chats" else "Can’t reach the backend")
+                    }
+                    // Keep the app live: the heartbeat retries and picks the server up again.
+                    startRemoteSync()
+                    startPresenceHeartbeat()
                     return@launch
                 }
                 updateUiState {
@@ -261,19 +283,27 @@ class BunchViewModel(
                 // If a persisted session still exists, keep the user signed in and let them retry.
                 if (gw.currentUserId() != null) {
                     val hasCachedChats = _state.value.chats.isNotEmpty()
+                    val wasOffline = _state.value.isOffline
                     updateUiState {
                         it.copy(
                             showSplash = false,
                             showOnboarding = false,
                             previewMode = if (hasCachedChats) PreviewMode.NORMAL else PreviewMode.ERROR,
                             isOffline = true,
+                            chats = if (it.chats.any { c -> c.isOnline }) {
+                                it.chats.map { c -> if (c.isOnline) c.copy(isOnline = false) else c }
+                            } else it.chats,
                             // Starting offline must not skip the device PIN gate.
                             appLockMode = if (it.appLockEnabled) AppLockMode.UNLOCK else it.appLockMode,
                             appLockError = "",
                             backendError = "Can’t reach the backend: ${e.message?.take(80) ?: "connection error"}",
                         )
                     }
-                    showToast(if (hasCachedChats) "Offline — showing saved chats" else "Can’t reach the backend")
+                    if (!wasOffline) {
+                        showToast(if (hasCachedChats) "Offline — showing saved chats" else "Can’t reach the backend")
+                    }
+                    startRemoteSync()
+                    startPresenceHeartbeat()
                 } else {
                     updateUiState {
                         it.copy(
@@ -489,8 +519,7 @@ class BunchViewModel(
         // First heartbeat is immediate and runs on the caller's dispatcher so
         // sign-in and device registration settle deterministically.
         viewModelScope.launch {
-            runCatching { gateway?.submit(WorkspaceCommand.ManageAccount(WorkspaceCommand.AccountAction.RegisterDevice(deviceKey, deviceModelLabel, "Android app"))) }
-            runCatching { gateway?.submit(WorkspaceCommand.ManageAccount(WorkspaceCommand.AccountAction.UpdatePresence(true, deviceKey))) }
+            updateRemotePresence()
             scheduleRemoteRefresh()
             drainPendingSends()
         }
@@ -504,15 +533,29 @@ class BunchViewModel(
                     withContext(Dispatchers.Main) { handleRemoteSignOut() }
                     break
                 }
-                runCatching { gateway?.submit(WorkspaceCommand.ManageAccount(WorkspaceCommand.AccountAction.RegisterDevice(deviceKey, deviceModelLabel, "Android app"))) }
-                runCatching { gateway?.submit(WorkspaceCommand.ManageAccount(WorkspaceCommand.AccountAction.UpdatePresence(true, deviceKey))) }
+                updateRemotePresence()
                 drainPendingSends()
                 // Fallback when Realtime is unavailable: keep presence, read
                 // receipts and the outbound queue fresh while the app is open.
-                if (_state.value.activeChatId != null) {
+                // While offline this is also the reconnect loop: a successful sync
+                // clears isOffline and restores live presence.
+                if (_state.value.isOffline || _state.value.activeChatId != null) {
                     runCatching { refreshRemoteWorkspace() }
                 }
             }
+        }
+    }
+
+    /** A failed heartbeat also invalidates presence when no chat refresh is active. */
+    internal suspend fun updateRemotePresence() {
+        val gw = gateway ?: return
+        try {
+            gw.submit(WorkspaceCommand.ManageAccount(WorkspaceCommand.AccountAction.RegisterDevice(deviceKey, deviceModelLabel, "Android app")))
+            gw.submit(WorkspaceCommand.ManageAccount(WorkspaceCommand.AccountAction.UpdatePresence(true, deviceKey)))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            goOffline()
         }
     }
 
@@ -528,6 +571,7 @@ class BunchViewModel(
         sendQueueJob = null
         dispatch(WorkspaceEvent.QueueCleared)
         remoteAttachmentBytes.clear()
+        _downloads.value = emptyMap()
     }
 
     internal suspend fun handleWorkspaceEvent(event: WorkspaceEvent) {
@@ -579,9 +623,31 @@ class BunchViewModel(
             applyRemoteWorkspace(result.snapshot)
             dispatch(WorkspaceEvent.SupportHistoryLoaded(result.supportHistory, _state.value.activeChatId))
         } catch (e: Exception) {
-            // Keep the last known UI state when the connection drops.
+            // Keep the last known UI state when the connection drops, but stop pretending
+            // the accounts in it are still online: presence is server-owned.
             Log.w("BunchViewModel", "Workspace refresh failed", e)
+            goOffline()
         }
+    }
+
+    /**
+     * Marks the workspace offline. The cached chats stay readable, but presence from the last
+     * snapshot is stale, so every other account reads as offline until a sync succeeds.
+     * The toast fires once per transition so a flapping connection cannot spam it.
+     */
+    internal fun goOffline(errorMessage: String? = null) {
+        val wasOffline = _state.value.isOffline
+        updateUiState { s ->
+            val chats = if (s.chats.any { it.isOnline }) {
+                s.chats.map { if (it.isOnline) it.copy(isOnline = false) else it }
+            } else s.chats
+            s.copy(
+                isOffline = true,
+                chats = chats,
+                backendError = errorMessage ?: s.backendError,
+            )
+        }
+        if (!wasOffline) showToast("Offline — showing saved chats")
     }
 
     internal suspend fun refreshSupportThread() {
@@ -853,6 +919,7 @@ class BunchViewModel(
     fun votePoll(msgIndex: Int, optionId: String) = votePollImpl(msgIndex, optionId)
     fun sendSharedContact(contact: SharedContactData) = sendSharedContactImpl(contact)
     fun attachFileUri(uri: Uri) = attachFileUriImpl(uri)
+    fun downloadAttachment(messageId: String, file: FileAttachment) = downloadAttachmentImpl(messageId, file)
     fun attachRecentFile(entry: RecentFileEntry) = attachRecentFileImpl(entry)
     fun unblockActiveChat() = unblockActiveChatImpl()
 

@@ -3,16 +3,20 @@ package com.bunch.ui
 import android.app.Application
 import android.content.Intent
 import android.os.Looper
+import android.provider.MediaStore
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.bunch.data.ChatMessage
+import com.bunch.data.FileAttachment
 import com.bunch.data.MainTab
 import com.bunch.data.MsgStatus
 import com.bunch.fake.InMemoryWorkspaceAdapter
@@ -20,8 +24,10 @@ import com.bunch.ui.screens.ChatScreen
 import com.bunch.ui.components.BunchBottomSheetOverlay
 import com.bunch.ui.screens.MainShellScreen
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -31,7 +37,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -225,5 +234,113 @@ class ChatUiBehaviorTest {
         assertEquals(uri, shareIntent.getParcelableExtra(Intent.EXTRA_STREAM))
         assertEquals("Other_User.txt", shareIntent.getStringExtra(Intent.EXTRA_SUBJECT))
         assertEquals(null, shareIntent.getStringExtra(Intent.EXTRA_TEXT))
+    }
+
+    @Test
+    fun `offline chats have no banner and repeated retries keep one normal toast`() {
+        seedWorkspace()
+        backend.offline = true
+
+        vm.retryLoadChats()
+        flush()
+        val firstToast = vm.toastJob
+        assertEquals("Offline — showing saved chats", vm.state.value.toastMessage)
+
+        composeRule.setContent {
+            val state = vm.state.collectAsState().value
+            MainShellScreen(state = state, vm = vm, onToggleThemeWithReveal = {})
+        }
+        flush()
+
+        composeRule.onNodeWithText("Offline — showing saved chats").assertDoesNotExist()
+
+        vm.retryLoadChats()
+        composeRule.waitForIdle()
+        assertSame("An already-visible offline toast must not be restarted", firstToast, vm.toastJob)
+    }
+
+    @Test
+    fun `attachment download waits for every byte and publishes the real file`() {
+        val payload = ByteArray(128 * 1024) { index -> (index % 251).toByte() }
+        val firstHalfSent = CountDownLatch(1)
+        val releaseSecondHalf = CountDownLatch(1)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val fileName = "transfer-${UUID.randomUUID()}.bin"
+        server.createContext("/storage/v1/object/sign/chat-attachments/$fileName") { exchange ->
+            exchange.responseHeaders.add("Content-Type", "application/octet-stream")
+            exchange.sendResponseHeaders(200, payload.size.toLong())
+            exchange.responseBody.use { output ->
+                output.write(payload, 0, payload.size / 2)
+                output.flush()
+                firstHalfSent.countDown()
+                releaseSecondHalf.await(5, TimeUnit.SECONDS)
+                output.write(payload, payload.size / 2, payload.size - payload.size / 2)
+            }
+            exchange.close()
+        }
+        server.start()
+
+        try {
+            seedWorkspace()
+            val direct = vm.state.value.chats.first { !it.isGroup && it.lastMessage == "Hello there" }
+            val messageId = UUID.randomUUID().toString()
+            kotlinx.coroutines.runBlocking {
+                backend.sendMessage(
+                    ChatMessage(
+                        id = messageId,
+                        isMe = false,
+                        sender = "Other User",
+                        text = fileName,
+                        time = "10:10",
+                        status = MsgStatus.DELIVERED,
+                        file = FileAttachment(
+                            size = "128 KB",
+                            uriString = "http://127.0.0.1:${server.address.port}/storage/v1/object/sign/chat-attachments/$fileName",
+                            fileName = fileName,
+                            mimeType = "application/octet-stream",
+                        ),
+                    ),
+                    direct.id,
+                )
+            }
+            vm.retryLoadChats()
+            flush()
+            vm.openChat(direct.id)
+            composeRule.setContent {
+                val state = vm.state.collectAsState().value
+                ChatScreen(chat = state.activeChat!!, state = state, vm = vm)
+            }
+            flush()
+
+            composeRule.onNodeWithContentDescription("Download attachment").performClick()
+            assertTrue("The device never requested the attachment", firstHalfSent.await(5, TimeUnit.SECONDS))
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("Downloading… 50%").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Time passing is not download progress: the second half is still blocked on the server.
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS)
+            assertFalse(vm.state.value.toastMessage.orEmpty().startsWith("Saved "))
+
+            releaseSecondHalf.countDown()
+            composeRule.waitUntil(10_000) { vm.state.value.toastMessage == "Saved $fileName" }
+
+            val uri = app.contentResolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Downloads._ID),
+                "${MediaStore.Downloads.DISPLAY_NAME} = ?",
+                arrayOf(fileName),
+                null,
+            )?.use { cursor ->
+                if (!cursor.moveToFirst()) null else MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                    .buildUpon().appendPath(cursor.getString(0)).build()
+            }
+            assertNotNull("The attachment was not published to this device's Downloads", uri)
+            val downloaded = app.contentResolver.openInputStream(uri!!)?.use { it.readBytes() }
+            assertArrayEquals(payload, downloaded)
+        } finally {
+            releaseSecondHalf.countDown()
+            server.stop(0)
+        }
     }
 }

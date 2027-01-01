@@ -49,6 +49,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -116,44 +117,41 @@ fun ChatScreen(
     var activeAttachSheet by remember(chat.id) { mutableStateOf<ChatAttachSheet?>(null) }
     var previewImage by remember(chat.id) { mutableStateOf<Pair<String, String>?>(null) }
     var previewImageMsgId by remember(chat.id) { mutableStateOf<String?>(null) }
-    val downloadProgressById = remember(chat.id) { mutableStateMapOf<String, Float>() }
-    val downloadedIds = remember(chat.id) { mutableStateMapOf<String, Boolean>() }
+    // Real download state lives in the ViewModel so it survives recomposition and chat switches.
+    val downloads by vm.downloads.collectAsState()
+    val pendingOpenIds = remember(chat.id) { mutableStateMapOf<String, Boolean>() }
 
-    fun startAttachmentDownload(msgId: String, fileName: String, uriStr: String?, openWhenDone: Boolean) {
-        if (downloadProgressById.containsKey(msgId)) return
-        if (downloadedIds[msgId] == true) {
-            if (uriStr.isNullOrBlank()) {
-                vm.showToast("Saved ${fileName.ifBlank { "file" }} (preview mode)")
-            } else {
-                try {
-                    val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply {
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(viewIntent)
-                } catch (_: Exception) {
-                    vm.showToast("No app found to open this file")
-                }
+    fun openSavedFile(uriStr: String, mimeType: String?) {
+        try {
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(Uri.parse(uriStr), mimeType?.takeIf { it.isNotBlank() && it != "*/*" } ?: "*/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
+            context.startActivity(viewIntent)
+        } catch (_: Exception) {
+            vm.showToast("No app found to open this file")
+        }
+    }
+
+    fun requestAttachment(msg: com.bunch.data.ChatMessage, openWhenDone: Boolean) {
+        val file = msg.file ?: return
+        val saved = downloads[msg.id]?.savedUri
+        if (saved != null) {
+            openSavedFile(saved, file.mimeType)
             return
         }
-        scope.launch {
-            val steps = 20
-            for (step in 0..steps) {
-                downloadProgressById[msgId] = step / steps.toFloat()
-                delay(65L)
-            }
-            downloadProgressById.remove(msgId)
-            downloadedIds[msgId] = true
-            vm.showToast("Saved ${fileName.ifBlank { "file" }}")
-            if (openWhenDone && !uriStr.isNullOrBlank()) {
-                try {
-                    val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply {
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(viewIntent)
-                } catch (_: Exception) {
-                    vm.showToast("No app found to open this file")
-                }
+        if (openWhenDone) pendingOpenIds[msg.id] = true
+        vm.downloadAttachment(msg.id, file)
+    }
+
+    // Open the file as soon as its download finishes, if the tap asked for that.
+    LaunchedEffect(downloads) {
+        downloads.forEach { (id, download) ->
+            if (download.savedUri != null && pendingOpenIds.remove(id) == true) {
+                val mime = history.firstOrNull { it.id == id }?.file?.mimeType
+                openSavedFile(download.savedUri, mime)
+            } else if (download.failed) {
+                pendingOpenIds.remove(id)
             }
         }
     }
@@ -449,42 +447,19 @@ fun ChatScreen(
                                 },
                                 onFileClick = {
                                     val file = msg.file
-                                    val uriStr = file?.uriString
-                                    if (uriStr.isNullOrBlank()) {
-                                        startAttachmentDownload(
-                                            msgId = msg.id,
-                                            fileName = file?.fileName.orEmpty().ifBlank { msg.text },
-                                            uriStr = null,
-                                            openWhenDone = false,
-                                        )
-                                    } else if (file.isImage) {
-                                        previewImage = uriStr to msg.text
+                                    if (file?.isImage == true && !file.uriString.isNullOrBlank()) {
+                                        previewImage = file.uriString to msg.text
                                         previewImageMsgId = msg.id
                                     } else {
-                                        try {
-                                            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply {
-                                                if (!file.mimeType.isNullOrBlank() && file.mimeType != "*/*") {
-                                                    setDataAndType(Uri.parse(uriStr), file.mimeType)
-                                                }
-                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            }
-                                            context.startActivity(viewIntent)
-                                        } catch (_: Exception) {
-                                            vm.showToast("No app found to open this file")
-                                        }
+                                        // Files are fetched from storage and opened from the local copy.
+                                        requestAttachment(msg, openWhenDone = true)
                                     }
                                 },
-                                downloadProgress = downloadProgressById[msg.id],
-                                isDownloaded = downloadedIds[msg.id] == true,
-                                onDownloadClick = {
-                                    val file = msg.file
-                                    startAttachmentDownload(
-                                        msgId = msg.id,
-                                        fileName = file?.fileName.orEmpty().ifBlank { msg.text },
-                                        uriStr = file?.uriString,
-                                        openWhenDone = false,
-                                    )
-                                },
+                                downloadProgress = downloads[msg.id]
+                                    ?.takeIf { it.savedUri == null && !it.failed }
+                                    ?.progress,
+                                isDownloaded = downloads[msg.id]?.savedUri != null,
+                                onDownloadClick = { requestAttachment(msg, openWhenDone = false) },
                                 onVotePoll = { optionId -> vm.votePoll(originalIdx, optionId) },
                                 onOpenSharedContact = { name -> vm.startChatWithPerson(name) },
                                 onPendingStatusClick = { vm.openPendingMessageSheet(chat.id, msg.id) },
@@ -759,28 +734,35 @@ fun ChatScreen(
         // Fullscreen zoomable image preview
         previewImage?.let { (uriStr, title) ->
             val msgId = previewImageMsgId ?: uriStr
+            val previewFile = history.firstOrNull { it.id == msgId }?.file
+            val savedUri = downloads[msgId]?.savedUri
             ImageLightboxOverlay(
                 uriString = uriStr,
                 title = title,
-                downloadProgress = downloadProgressById[msgId],
-                isDownloaded = downloadedIds[msgId] == true,
+                downloadProgress = downloads[msgId]
+                    ?.takeIf { it.savedUri == null && !it.failed }
+                    ?.progress,
+                isDownloaded = savedUri != null,
                 onDownload = {
-                    startAttachmentDownload(
-                        msgId = msgId,
-                        fileName = title.ifBlank { "image" },
-                        uriStr = uriStr,
-                        openWhenDone = false,
-                    )
+                    if (previewFile != null) {
+                        vm.downloadAttachment(msgId, previewFile)
+                    } else {
+                        vm.showToast("This image isn’t available any more")
+                    }
                 },
                 onOpenExternal = {
-                    try {
-                        val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply {
-                            setDataAndType(Uri.parse(uriStr), "image/*")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    if (savedUri != null) {
+                        openSavedFile(savedUri, "image/*")
+                    } else {
+                        try {
+                            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply {
+                                setDataAndType(Uri.parse(uriStr), "image/*")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(viewIntent)
+                        } catch (_: Exception) {
+                            vm.showToast("No app found to open this image")
                         }
-                        context.startActivity(viewIntent)
-                    } catch (_: Exception) {
-                        vm.showToast("No app found to open this image")
                     }
                 },
                 onDismiss = {

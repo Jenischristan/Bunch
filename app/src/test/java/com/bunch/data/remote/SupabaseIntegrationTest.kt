@@ -1,5 +1,6 @@
 package com.bunch.data.remote
 
+import com.bunch.data.AttachmentDownloader
 import com.bunch.data.ChatMessage
 import com.bunch.data.MsgStatus
 import com.bunch.data.PollData
@@ -13,6 +14,7 @@ import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.serializer.KotlinXSerializer
 import io.github.jan.supabase.storage.Storage
+import io.github.jan.supabase.storage.storage
 import io.github.jan.supabase.storage.resumable.MemoryResumableCache
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +32,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.security.MessageDigest
+import java.io.File
 import java.util.UUID
 
 /**
@@ -142,6 +145,57 @@ class SupabaseIntegrationTest {
             assertNull(repo.lookupProfile("ananya_raman"))
         } finally {
             runCatching { repo.deleteMyAccount() }
+        }
+    }
+
+    @Test
+    fun `60 MiB private chat attachment transfers real bytes to another account`() = runBlocking {
+        assumeTrue(System.getenv("BUNCH_INTEGRATION") == "true")
+        val aliceClient = newClient()
+        val alice = SupabaseWorkspaceAdapter(aliceClient)
+        val bob = repository()
+        var storagePath: String? = null
+        try {
+            alice.createTestAccount(randomPhone(), "download_alice", "Download Alice")
+            bob.createTestAccount(randomPhone(), "download_bob", "Download Bob")
+            val chatId = alice.createDirectChat(bob.currentUserId()!!)
+            val messageId = UUID.randomUUID().toString()
+            val bytes = ByteArray(60 * 1024 * 1024) { index -> (index % 251).toByte() }
+
+            alice.sendMessage(
+                ChatMessage(
+                    id = messageId,
+                    isMe = true,
+                    text = "download.bin",
+                    time = "12:10",
+                    status = MsgStatus.SENT,
+                    file = com.bunch.data.FileAttachment(
+                        size = "${bytes.size} B",
+                        fileName = "download.bin",
+                        mimeType = "application/octet-stream",
+                    ),
+                ),
+                chatId,
+                attachmentBytes = bytes,
+            )
+            storagePath = "$chatId/${alice.currentUserId()}/$messageId/download.bin"
+
+            val received = bob.loadWorkspace().chats.single { it.id == chatId }.history
+                ?.single { it.id == messageId }?.file
+            assertTrue(received?.uriString.orEmpty().startsWith("http"))
+            val destination = File.createTempFile("bunch-device-download-", ".bin")
+            try {
+                AttachmentDownloader.stream(received?.uriString.orEmpty(), destination) { _, _ -> }
+                assertTrue("Downloaded bytes differ from the 60 MiB upload", bytes.contentEquals(destination.readBytes()))
+            } finally {
+                destination.delete()
+            }
+        } finally {
+            storagePath?.let { path ->
+                runCatching { aliceClient.storage[ATTACHMENT_BUCKET].delete(path) }
+            }
+            runCatching { alice.deleteMyAccount() }
+            runCatching { bob.deleteMyAccount() }
         }
     }
 
@@ -340,6 +394,13 @@ class SupabaseIntegrationTest {
             val attachment = alice.loadWorkspace().chats.single { it.id == chatId }.history?.firstOrNull { it.id == attachmentId }
             assertEquals("note.txt", attachment?.file?.fileName)
             assertTrue(attachment?.file?.uriString.orEmpty().startsWith("http"))
+            val downloadedAttachment = File.createTempFile("bunch-integration-", ".txt")
+            try {
+                AttachmentDownloader.stream(attachment?.file?.uriString.orEmpty(), downloadedAttachment) { _, _ -> }
+                assertEquals("note", downloadedAttachment.readText())
+            } finally {
+                downloadedAttachment.delete()
+            }
 
             // Password, phone, recovery rotation & redeem
             alice.changePassword("password123", "newpassword99")

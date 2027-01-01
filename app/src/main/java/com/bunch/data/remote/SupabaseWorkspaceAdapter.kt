@@ -513,13 +513,9 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
         }
     }
 
-    /** Hydrate signed URLs for attachments saved by other clients (missing uriString). */
+    /** Refresh signed URLs for every stored attachment; persisted URLs eventually expire. */
     private suspend fun hydrateAttachmentUrls(messages: List<MessageDto>): List<MessageDto> {
-        val paths = messages.mapNotNull { m ->
-            RemoteJson.storagePath(m.file).takeIf { path ->
-                path != null && RemoteJson.decodeFile(m.file)?.uriString.isNullOrBlank()
-            }
-        }.distinct()
+        val paths = messages.mapNotNull { m -> RemoteJson.storagePath(m.file) }.distinct()
         val urlByPath = if (paths.isNotEmpty()) {
             buildMap {
                 paths.chunked(50).forEach { chunk ->

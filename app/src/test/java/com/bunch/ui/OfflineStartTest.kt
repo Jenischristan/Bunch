@@ -11,6 +11,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -59,7 +60,7 @@ class OfflineStartTest {
     }
 
     /** Sign in, sync a chat, let the cache be written, then simulate a cold start offline. */
-    private fun signInAndCache(withAppLock: Boolean = false) {
+    private fun signInAndCache(withAppLock: Boolean = false, otherOnline: Boolean = false): BunchViewModel {
         runBlocking {
             backend.createUser(
                 "+91 90000 00500", "password123",
@@ -69,6 +70,10 @@ class OfflineStartTest {
                 "+91 90000 00501", "password123",
                 mapOf("username" to "offline_other", "first_name" to "Other", "full_name" to "Other Person"),
             )
+            if (otherOnline) {
+                backend.signIn("+91 90000 00501", "password123")
+                backend.updatePresence(true)
+            }
             backend.signIn("+91 90000 00500", "password123")
             val chatId = backend.createDirectChat(otherId)
             backend.sendMessage(
@@ -94,6 +99,7 @@ class OfflineStartTest {
             flush()
             assertTrue(online.state.value.appLockEnabled)
         }
+        return online
     }
 
     private fun coldStartOffline(): BunchViewModel {
@@ -126,6 +132,51 @@ class OfflineStartTest {
         assertFalse(vm.state.value.showOnboarding)
         assertTrue(vm.state.value.isOffline)
         assertEquals(AppLockMode.UNLOCK, vm.state.value.appLockMode)
+    }
+
+    @Test
+    fun `cold start offline never restores another user as online from the cache`() {
+        signInAndCache(otherOnline = true)
+        backend.offline = true
+        val vm = BunchViewModel(app, backend)
+
+        assertFalse("Cached presence must be cleared before the first frame", vm.state.value.chats.single().isOnline)
+        vm.finishSplash()
+        flush()
+
+        assertTrue(vm.state.value.isOffline)
+        assertFalse(vm.state.value.chats.single().isOnline)
+    }
+
+    @Test
+    fun `repeated offline failures do not restart the offline toast`() {
+        signInAndCache(otherOnline = true)
+        backend.offline = true
+        val vm = BunchViewModel(app, backend)
+        vm.finishSplash()
+        mainDispatcherRule.dispatcher.scheduler.runCurrent()
+        mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(1_500)
+        mainDispatcherRule.dispatcher.scheduler.runCurrent()
+        val firstToast = vm.toastJob
+
+        vm.retryLoadChats()
+        mainDispatcherRule.dispatcher.scheduler.runCurrent()
+
+        assertEquals("Offline — showing saved chats", vm.state.value.toastMessage)
+        assertSame(firstToast, vm.toastJob)
+        assertFalse(vm.state.value.chats.single().isOnline)
+    }
+
+    @Test
+    fun `failed presence heartbeat clears stale online users without a chat refresh`() {
+        val vm = signInAndCache(otherOnline = true)
+        assertTrue(vm.state.value.chats.single().isOnline)
+        backend.offline = true
+
+        runBlocking { vm.updateRemotePresence() }
+
+        assertTrue(vm.state.value.isOffline)
+        assertFalse(vm.state.value.chats.single().isOnline)
     }
 
     @Test

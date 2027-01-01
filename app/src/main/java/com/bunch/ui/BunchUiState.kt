@@ -29,6 +29,20 @@ sealed interface NewChatRoute {
     data object EditMe : NewChatRoute
 }
 
+/**
+ * A chat attachment being downloaded (or already saved) on this device.
+ *
+ * @param progress 0f..1f, derived from the bytes actually received.
+ * @param savedUri content URI of the local copy once the download finished.
+ * @param failed true when the last attempt failed, so the badge returns to its idle state.
+ */
+data class AttachmentDownload(
+    val fileName: String = "",
+    val progress: Float = 0f,
+    val savedUri: String? = null,
+    val failed: Boolean = false,
+)
+
 enum class AppLockMode {
     UNLOCK,
     SETUP_CREATE,
