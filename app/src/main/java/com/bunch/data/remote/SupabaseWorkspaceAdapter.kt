@@ -21,6 +21,7 @@ import com.bunch.data.MsgStatus
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Phone
+import io.github.jan.supabase.auth.status.SessionSource
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
@@ -37,6 +38,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -74,6 +76,15 @@ private data class WorkspaceRows(
 
 internal const val ATTACHMENT_BUCKET = "chat-attachments"
 internal const val AVATAR_BUCKET = "avatars"
+
+/**
+ * How long a cold start waits for supabase-kt to restore the session before falling back to
+ * the stored one. The SDK retries a failed refresh every 10s while the server is unreachable.
+ */
+private val SESSION_INIT_TIMEOUT = 2.seconds
+
+/** Upper bound for one token refresh attempt; an unreachable host would wait for the connect timeout. */
+private val REFRESH_TIMEOUT = 2.seconds
 
 fun normalizePhoneE164(displayPhone: String): String = "+" + displayPhone.replace(Regex("\\D"), "")
 
@@ -147,7 +158,13 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
 
     suspend fun awaitAuth() {
         val auth = client.auth
-        auth.awaitInitialization()
+        // supabase-kt blocks initialization while it retries a failed refresh (10s between
+        // attempts) and, while it cannot reach the server, reports SessionStatus.RefreshFailure
+        // — which makes currentSessionOrNull() and currentUserOrNull() return null. That must
+        // never be read as a sign-out: a cold start offline would land on the login screen with
+        // no way in and no access to the cached Workspace.
+        withTimeoutOrNull(SESSION_INIT_TIMEOUT) { auth.awaitInitialization() }
+
         // The access token is short-lived (1 hour in local dev). After a cold start with an
         // expired token a single failed refresh must never be treated as a sign-out.
         val margin = 60.seconds
@@ -167,7 +184,8 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
                 runCatching { auth.startAutoRefreshForCurrentSession() }
                 return
             }
-            runCatching { auth.refreshCurrentSession() }
+            // Bounded: a request to an unreachable host can take the whole connect timeout.
+            runCatching { withTimeoutOrNull(REFRESH_TIMEOUT) { auth.refreshCurrentSession() } }
             val refreshed = auth.currentSessionOrNull()
             if (refreshed != null && refreshed.expiresAt > kotlin.time.Clock.System.now() + margin) {
                 runCatching { auth.startAutoRefreshForCurrentSession() }
@@ -175,8 +193,30 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
             }
             if (attempt < 3) delay(350L * (attempt + 1))
         }
-        if (auth.currentSessionOrNull() != null) {
-            runCatching { auth.startAutoRefreshForCurrentSession() }
+        restoreStoredSession()
+    }
+
+    /**
+     * Puts the persisted session back into `SessionStatus.Authenticated` without touching the
+     * network. The SDK keeps the stored session when a refresh fails for network reasons, it
+     * just stops exposing it, so re-importing it (without auto refresh) is what keeps the
+     * signed-in account — and therefore the cached Workspace — usable while offline.
+     *
+     * A real sign-out or a revoked session is left alone: both clear the stored session, so
+     * there is nothing to restore.
+     */
+    private suspend fun restoreStoredSession() {
+        val auth = client.auth
+        when (val status = auth.sessionStatus.value) {
+            is SessionStatus.Authenticated -> return
+            is SessionStatus.NotAuthenticated -> if (status.isSignOut) return
+            else -> Unit
+        }
+        val stored = runCatching { auth.sessionManager.loadSessionOrNull() }.getOrNull() ?: return
+        runCatching {
+            // Stop the SDK's failed-refresh retry loop from overwriting the restored status.
+            auth.stopAutoRefreshForCurrentSession()
+            auth.importSession(stored, autoRefresh = false, source = SessionSource.Storage)
         }
     }
 

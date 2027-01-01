@@ -1,0 +1,156 @@
+package com.bunch.ui
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import com.bunch.data.BunchLocalStore
+import com.bunch.data.ChatMessage
+import com.bunch.data.MsgStatus
+import com.bunch.data.PreviewMode
+import com.bunch.fake.InMemoryWorkspaceAdapter
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.util.UUID
+
+/**
+ * Starting the app with the server down must keep the signed-in account usable: the cached
+ * Workspace is shown instead of the login screen, and the device PIN gate still applies.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+class OfflineStartTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val app: Application get() = ApplicationProvider.getApplicationContext()
+    private lateinit var backend: InMemoryWorkspaceAdapter
+    private lateinit var store: BunchLocalStore
+
+    @Before
+    fun setUp() {
+        store = BunchLocalStore(app)
+        store.clearCachedWorkspace()
+        backend = InMemoryWorkspaceAdapter()
+    }
+
+    private fun flush() {
+        val scheduler = mainDispatcherRule.dispatcher.scheduler
+        repeat(6) {
+            scheduler.runCurrent()
+            scheduler.advanceTimeBy(1_000)
+        }
+        scheduler.runCurrent()
+    }
+
+    private fun waitForCachedWorkspace() {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (store.loadCachedWorkspaceUserId() == null && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20)
+        }
+        check(store.loadCachedWorkspaceUserId() != null) { "the workspace cache was never written" }
+    }
+
+    /** Sign in, sync a chat, let the cache be written, then simulate a cold start offline. */
+    private fun signInAndCache(withAppLock: Boolean = false) {
+        runBlocking {
+            backend.createUser(
+                "+91 90000 00500", "password123",
+                mapOf("username" to "offline_me", "first_name" to "Offline", "full_name" to "Offline Me"),
+            )
+            val otherId = backend.createUser(
+                "+91 90000 00501", "password123",
+                mapOf("username" to "offline_other", "first_name" to "Other", "full_name" to "Other Person"),
+            )
+            backend.signIn("+91 90000 00500", "password123")
+            val chatId = backend.createDirectChat(otherId)
+            backend.sendMessage(
+                ChatMessage(
+                    id = UUID.randomUUID().toString(), isMe = true, text = "Saved offline",
+                    time = "10:00", status = MsgStatus.SENT,
+                ),
+                chatId,
+            )
+        }
+        val online = BunchViewModel(app, backend)
+        online.finishSplash()
+        flush()
+        online.retryLoadChats()
+        flush()
+        assertEquals("Saved offline", online.state.value.chats.single().lastMessage)
+        waitForCachedWorkspace()
+
+        if (withAppLock) {
+            online.startAppLockFlow(AppLockMode.SETUP_CREATE)
+            online.submitAppLockPin("1234")
+            online.submitAppLockPin("1234")
+            flush()
+            assertTrue(online.state.value.appLockEnabled)
+        }
+    }
+
+    private fun coldStartOffline(): BunchViewModel {
+        backend.offline = true
+        val vm = BunchViewModel(app, backend)
+        vm.finishSplash()
+        flush()
+        return vm
+    }
+
+    @Test
+    fun `cold start with the server down shows the cached workspace instead of the login screen`() {
+        signInAndCache()
+        val vm = coldStartOffline()
+
+        assertFalse("Offline must never drop back to the onboarding screen", vm.state.value.showOnboarding)
+        assertFalse(vm.state.value.showSplash)
+        assertTrue(vm.state.value.isOffline)
+        assertEquals(PreviewMode.NORMAL, vm.state.value.previewMode)
+        assertEquals("Other Person", vm.state.value.chats.single().name)
+        assertEquals("Saved offline", vm.state.value.chats.single().lastMessage)
+        assertEquals("Offline Me", vm.state.value.meName)
+    }
+
+    @Test
+    fun `cold start with the server down still requires the app lock PIN`() {
+        signInAndCache(withAppLock = true)
+        val vm = coldStartOffline()
+
+        assertFalse(vm.state.value.showOnboarding)
+        assertTrue(vm.state.value.isOffline)
+        assertEquals(AppLockMode.UNLOCK, vm.state.value.appLockMode)
+    }
+
+    @Test
+    fun `cold start with the server down and no cache shows the error state, not the login screen`() {
+        signInAndCache()
+        // Let any in-flight cache write from the online session settle, then drop the cache.
+        Thread.sleep(300)
+        store.clearCachedWorkspace()
+        val vm = coldStartOffline()
+
+        assertFalse("A signed-in account must not be asked to log in again", vm.state.value.showOnboarding)
+        assertTrue(vm.state.value.isOffline)
+        assertEquals(PreviewMode.ERROR, vm.state.value.previewMode)
+    }
+
+    @Test
+    fun `an explicitly signed out account still lands on the login screen`() {
+        signInAndCache()
+        backend.offline = true
+        runBlocking { backend.signOut() }
+
+        val vm = BunchViewModel(app, backend)
+        vm.finishSplash()
+        flush()
+
+        assertTrue(vm.state.value.showOnboarding)
+    }
+}

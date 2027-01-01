@@ -236,6 +236,9 @@ class BunchViewModel(
                             showOnboarding = false,
                             previewMode = if (hasCachedChats) PreviewMode.NORMAL else PreviewMode.ERROR,
                             isOffline = true,
+                            // Starting offline must not skip the device PIN gate.
+                            appLockMode = if (it.appLockEnabled) AppLockMode.UNLOCK else it.appLockMode,
+                            appLockError = "",
                             backendError = "Can’t reach the backend: ${lastError?.message?.take(80) ?: "connection error"}",
                         )
                     }
@@ -264,6 +267,9 @@ class BunchViewModel(
                             showOnboarding = false,
                             previewMode = if (hasCachedChats) PreviewMode.NORMAL else PreviewMode.ERROR,
                             isOffline = true,
+                            // Starting offline must not skip the device PIN gate.
+                            appLockMode = if (it.appLockEnabled) AppLockMode.UNLOCK else it.appLockMode,
+                            appLockError = "",
                             backendError = "Can’t reach the backend: ${e.message?.take(80) ?: "connection error"}",
                         )
                     }
