@@ -32,10 +32,15 @@ import java.util.UUID
  */
 class SupabasePushIntegrationTest {
 
+    // Same environment overrides as SupabaseIntegrationTest: a stack started with a custom
+    // SUPABASE_JWT_SECRET cannot be reached with the stock demo anon key.
     private val url: String
-        get() = System.getProperty("bunch.url") ?: "http://127.0.0.1:54321"
+        get() = System.getProperty("bunch.url")
+            ?: System.getenv("BUNCH_SUPABASE_URL")
+            ?: "http://127.0.0.1:54321"
     private val anonKey: String
         get() = System.getProperty("bunch.anon")
+            ?: System.getenv("BUNCH_SUPABASE_ANON_KEY")
             ?: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0"
 
     private fun serviceRoleKey(): String {

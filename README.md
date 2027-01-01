@@ -43,11 +43,21 @@ See [`docs/quick-start.md`](docs/quick-start.md) for details.
 ./gradlew assembleDebug -PbunchAppIdSuffix=.alt              # second debug app instance
 ```
 
-Optional integration tests against a real local Supabase stack:
+Backend contract tests (RLS, privacy, blocking, RPCs, push outbox) run as pgTAP SQL against the local stack:
 
 ```bash
-BUNCH_INTEGRATION=true ./gradlew :app:testDebugUnitTest --tests 'com.bunch.data.remote.SupabaseIntegrationTest'
+supabase test db                                             # supabase/tests/*.sql, rolled back
 ```
+
+Optional end-to-end tests against a real local Supabase stack:
+
+```bash
+BUNCH_INTEGRATION=true ./gradlew :app:testDebugUnitTest \
+  --tests 'com.bunch.data.remote.SupabaseIntegrationTest' \
+  --tests 'com.bunch.data.remote.SupabasePushIntegrationTest'
+```
+
+See [`docs/guides/verification.md`](docs/guides/verification.md) for connection overrides when the stack uses a custom `SUPABASE_JWT_SECRET`.
 
 No DI framework is used: tests swap the `WorkspaceGateway` seam for `InMemoryWorkspaceAdapter`. See [`AGENTS.md`](AGENTS.md) and [`docs/guides/verification.md`](docs/guides/verification.md).
 

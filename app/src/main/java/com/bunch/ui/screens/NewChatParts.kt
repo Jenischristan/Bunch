@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -78,6 +79,7 @@ internal fun NxField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    testTag: String? = null,
 ) {
     val colors = BunchTheme.colors
     Column(
@@ -108,7 +110,8 @@ internal fun NxField(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 28.dp),
+                .heightIn(min = 28.dp)
+                .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
         )
     }
 }

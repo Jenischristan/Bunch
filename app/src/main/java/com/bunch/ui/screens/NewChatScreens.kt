@@ -156,7 +156,10 @@ fun NewChatOverlayScreen(
                 ) {
                     when (route) {
                         is NewChatRoute.List -> {
-                            IconButton(onClick = { vm.toggleNewChatSearch() }) {
+                            IconButton(
+                                onClick = { vm.toggleNewChatSearch() },
+                                modifier = Modifier.testTag("nx_search_button"),
+                            ) {
                                 Icon(
                                     imageVector = if (state.newChatSearchOpen) BunchIcons.CloseLine else BunchIcons.SearchLine,
                                     contentDescription = "Search",
@@ -220,6 +223,7 @@ fun NewChatOverlayScreen(
                                 value = state.newChatSearchQuery,
                                 onValueChange = { vm.setNewChatSearchQuery(it) },
                                 modifier = Modifier.padding(horizontal = 12.dp),
+                                testTag = "nx_search_input",
                             )
                         } else if (!state.newChatPickMode) {
                             NxActionRow(
@@ -389,8 +393,8 @@ fun NewChatOverlayScreen(
                                 }
                             }
                             Spacer(modifier = Modifier.height(12.dp))
-                            NxField("Group name", groupName, { if (it.length <= 40) groupName = it })
-                            NxField("Description (optional)", desc, { if (it.length <= 140) desc = it })
+                            NxField("Group name", groupName, { if (it.length <= 40) groupName = it }, testTag = "nx_group_name")
+                            NxField("Description (optional)", desc, { if (it.length <= 140) desc = it }, testTag = "nx_group_desc")
                             Text(
                                 text = "Members: " + state.newChatSelectedPeople.joinToString(", "),
                                 color = colors.soft,

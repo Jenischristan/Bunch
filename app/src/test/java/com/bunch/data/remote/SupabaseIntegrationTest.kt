@@ -38,10 +38,21 @@ import java.util.UUID
  */
 class SupabaseIntegrationTest {
 
+    /**
+     * Connection details come from the environment so a stack started with a custom
+     * `SUPABASE_JWT_SECRET` (see supabase/config.toml) can be tested without editing code:
+     *
+     *   BUNCH_SUPABASE_URL=... BUNCH_SUPABASE_ANON_KEY=... BUNCH_INTEGRATION=true ./gradlew ...
+     *
+     * The defaults match a stock `supabase start` on the default ports.
+     */
     private val url: String
-        get() = System.getProperty("bunch.url") ?: "http://127.0.0.1:54321"
+        get() = System.getProperty("bunch.url")
+            ?: System.getenv("BUNCH_SUPABASE_URL")
+            ?: "http://127.0.0.1:54321"
     private val anonKey: String
         get() = System.getProperty("bunch.anon")
+            ?: System.getenv("BUNCH_SUPABASE_ANON_KEY")
             ?: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0"
 
     private fun newClient(): SupabaseClient = createSupabaseClient(url, anonKey) {
@@ -268,26 +279,41 @@ class SupabaseIntegrationTest {
             assertEquals("Updated bio", alice.loadWorkspace().personInfo["Alice Test"]?.bio)
             assertFalse(alice.isUsernameAvailable(newUsername))
 
-            // Storage: avatar & private chat attachment
+            // Storage: avatar & private chat attachment. The avatars bucket is private, so
+            // uploads store an object reference and every read hands back a signed URL.
             val avatarUrl = alice.uploadAvatar("fake-image-bytes".toByteArray(), "image/jpeg")
             assertTrue(avatarUrl.startsWith("http"))
+            val avatarPath = avatarUrl.substringAfter("/object/public/")
             alice.updateProfile(mapOf("avatar_url" to avatarUrl))
-            assertEquals(avatarUrl, alice.loadWorkspace().mePhoto)
+            val myPhoto = alice.loadWorkspace().mePhoto.orEmpty()
+            assertTrue("Expected a signed URL, got $myPhoto", myPhoto.contains("/object/sign/avatars/"))
+            assertTrue(myPhoto.contains(avatarPath))
             // Privacy: Nobody hides the photo from other users, but the owner still sees their own.
             alice.updateSettings(mapOf("photo_privacy" to kotlinx.serialization.json.JsonPrimitive("Nobody")))
-            assertEquals(avatarUrl, alice.loadWorkspace().mePhoto)
+            assertTrue(alice.loadWorkspace().mePhoto.orEmpty().contains(avatarPath))
             assertNull(bob.lookupProfile(newUsername)?.avatar_url)
             // Everyone makes it visible to other signed-in users.
             alice.updateSettings(mapOf("photo_privacy" to kotlinx.serialization.json.JsonPrimitive("Everyone")))
-            assertEquals(avatarUrl, alice.loadWorkspace().mePhoto)
-            assertEquals(avatarUrl, bob.lookupProfile(newUsername)?.avatar_url)
-            // My contacts hides it until Bob links Alice as a contact.
+            assertTrue(alice.loadWorkspace().mePhoto.orEmpty().contains(avatarPath))
+            assertTrue(bob.lookupProfile(newUsername)?.avatar_url.orEmpty().contains(avatarPath))
+            // My contacts shows the photo only to accounts the *owner* saved as a contact.
+            // Alice already saved Bob as "Bobby" above, so he keeps access...
             alice.updateSettings(mapOf("photo_privacy" to kotlinx.serialization.json.JsonPrimitive("My contacts")))
+            assertTrue(bob.lookupProfile(newUsername)?.avatar_url.orEmpty().contains(avatarPath))
+            // ...and loses it when Alice removes him from her contacts.
+            alice.deleteContact(contactId)
             assertNull(bob.lookupProfile(newUsername)?.avatar_url)
+            // Bob saving Alice as a contact must not unlock her "My contacts" photo
+            // (the old, inverted check let strangers unlock it by saving the owner).
             bob.saveContact(
                 ContactDto(UUID.randomUUID().toString(), bobWs.meId, aliceWs.meId, "Alice", newUsername, alicePhone),
             )
-            assertEquals(avatarUrl, bob.lookupProfile(newUsername)?.avatar_url)
+            assertNull(bob.lookupProfile(newUsername)?.avatar_url)
+            // Alice saving Bob back restores his access.
+            alice.saveContact(
+                ContactDto(contactId, aliceWs.meId, bobWs.meId, "Bobby", bobName, bobPhone),
+            )
+            assertTrue(bob.lookupProfile(newUsername)?.avatar_url.orEmpty().contains(avatarPath))
 
             val gifId = UUID.randomUUID().toString()
             alice.sendMessage(
@@ -422,6 +448,70 @@ class SupabaseIntegrationTest {
             alice.deleteDevice("alice-other-device-2222")
             assertEquals(1, alice.loadWorkspace().devices.size)
             assertFalse(aliceOther.isSessionValid())
+        } finally {
+            runCatching { alice.deleteMyAccount() }
+            runCatching { bob.deleteMyAccount() }
+        }
+    }
+
+    @Test
+    fun `blocking hides the blocked account identity and stops their messages`() = runBlocking {
+        assumeTrue(System.getenv("BUNCH_INTEGRATION") == "true")
+        val alice = repository()
+        val bob = repository()
+        val alicePhone = randomPhone()
+        val bobPhone = randomPhone()
+        val aliceName = "Blk_" + UUID.randomUUID().toString().take(7).replace("-", "")
+        val bobName = "Blk_" + UUID.randomUUID().toString().take(7).replace("-", "")
+        try {
+            alice.createTestAccount(alicePhone, aliceName, "Alice Blocker")
+            bob.createTestAccount(bobPhone, bobName, "Bob Blocked")
+            val aliceWs = alice.loadWorkspace()
+            val bobWs = bob.loadWorkspace()
+
+            val chatId = alice.createDirectChat(bobWs.meId)
+            val contactId = UUID.randomUUID().toString()
+            alice.saveContact(ContactDto(contactId, aliceWs.meId, bobWs.meId, "Bobby", bobName, bobPhone))
+            bob.sendMessage(
+                ChatMessage(
+                    id = UUID.randomUUID().toString(), isMe = true, text = "Message from Bob",
+                    time = "12:00", status = MsgStatus.SENT,
+                ),
+                chatId,
+            )
+            val beforeBlock = alice.loadWorkspace().chats.single { it.id == chatId }
+            assertTrue(beforeBlock.history.orEmpty().any { it.text == "Message from Bob" })
+            assertFalse(beforeBlock.isBlocked)
+            assertEquals("Alice Blocker", bob.loadWorkspace().chats.single { it.id == chatId }.name)
+
+            // Alice blocks Bob through the saved contact name; the client resolves the profile id.
+            alice.replaceBlockedNames(listOf("Bobby"))
+
+            val blockedForAlice = alice.loadWorkspace().chats.single { it.id == chatId }
+            assertTrue(blockedForAlice.isBlocked)
+            assertTrue(
+                "Blocked sender messages must disappear for the blocker",
+                blockedForAlice.history.orEmpty().none { it.text == "Message from Bob" },
+            )
+            assertFalse(blockedForAlice.isOnline)
+
+            // Bob keeps seeing the chat, but Alice is now anonymous to him.
+            val bobView = bob.loadWorkspace()
+            val chatForBob = bobView.chats.single { it.id == chatId }
+            assertEquals("Bunch User", chatForBob.name)
+            assertTrue(chatForBob.avatar.isEmpty())
+            assertFalse(chatForBob.isOnline)
+            assertNull(chatForBob.lastSeen)
+            assertNull(bobView.personInfo["Alice Blocker"])
+            assertNull(bob.lookupProfile(aliceName))
+            assertNull(bob.lookupProfile("+91 " + alicePhone.drop(3)))
+
+            // Unblocking restores Alice's visibility of Bob and his messages.
+            alice.replaceBlockedNames(emptyList())
+            val afterUnblock = alice.loadWorkspace().chats.single { it.id == chatId }
+            assertFalse(afterUnblock.isBlocked)
+            assertTrue(afterUnblock.history.orEmpty().any { it.text == "Message from Bob" })
+            assertEquals("Alice Blocker", bob.loadWorkspace().chats.single { it.id == chatId }.name)
         } finally {
             runCatching { alice.deleteMyAccount() }
             runCatching { bob.deleteMyAccount() }
