@@ -14,6 +14,7 @@ import com.bunch.push.PushRegistrarHolder
 import com.bunch.workspace.WorkspaceEvent
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.security.SecureRandom
 import java.util.Calendar
 import java.util.Locale
 
@@ -96,9 +97,13 @@ internal fun BunchViewModel.submitPhoneImpl(countryIso: String, rawPhone: String
         return
     }
     viewModelScope.launch {
-        val exists = runCatching {
+        val exists = try {
             (submitNow(WorkspaceCommand.Lookup(WorkspaceCommand.LookupAction.PhoneRegistered(fullPhone))) as? WorkspaceResult.Flag)?.value
-        }.getOrNull()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
         if (exists == null) {
             setOnboardingError("Can’t reach the server. Check your connection.")
             return@launch
@@ -209,7 +214,13 @@ internal fun BunchViewModel.submitCreateAccountStepImpl(
         return
     }
     viewModelScope.launch {
-        val available = runCatching { repo.usernameAvailable(uname) }.getOrNull()
+        val available = try {
+            repo.usernameAvailable(uname)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
         if (available == null) {
             setOnboardingError("Can’t reach the server. Check your connection.")
             return@launch
@@ -269,7 +280,9 @@ internal fun BunchViewModel.submitProfileStepImpl(dob: String, bio: String, agre
     }
     val fullName = "${s.onboardingFirst} ${s.onboardingLast}".trim()
     val code = store.newRecoveryCode()
-    val recHash = store.sha256(s.onboardingFullPhone + code)
+    val saltBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
+    val recSalt = saltBytes.joinToString("") { "%02x".format(it) }
+    val recHash = store.sha256(recSalt + code)
     viewModelScope.launch {
         try {
             repo.submit(WorkspaceCommand.Authenticate(WorkspaceCommand.AuthAction.SignUp(
@@ -283,7 +296,7 @@ internal fun BunchViewModel.submitProfileStepImpl(dob: String, bio: String, agre
                     "phone" to s.onboardingFullPhone,
                     "dob" to dob,
                     "bio" to bio.trim(),
-                    "recovery_salt" to s.onboardingFullPhone,
+                    "recovery_salt" to recSalt,
                     "recovery_hash" to recHash,
                 ),
             )

@@ -1,5 +1,6 @@
 package com.bunch.data.remote
 
+import android.util.Log
 import com.bunch.data.formatDateHeader
 import com.bunch.data.formatTime24
 import com.bunch.workspace.MESSAGES_PAGE_SIZE
@@ -84,17 +85,27 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
         return currentUserId()
     }
 
-    override suspend fun loadSupportHistory(): List<ChatMessage> = loadSupportMessages()
+    @Volatile
+    private var lastSupportHistory: Pair<String, List<ChatMessage>>? = null
+
+    override suspend fun loadSupportHistory(): List<ChatMessage> {
+        val meId = currentUserId() ?: error("Not signed in to Supabase")
+        val loaded = loadSupportMessages()
+        lastSupportHistory = meId to loaded
+        return loaded
+    }
 
     override suspend fun syncWorkspace(deviceKey: String?): WorkspaceSyncResult = coroutineScope {
+        val meId = currentUserId()
         val snapshot = async { loadWorkspace(deviceKey) }
         val history = async {
             try {
                 loadSupportHistory()
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                emptyList()
+            } catch (e: Exception) {
+                Log.w("SupabaseWorkspace", "Support history load failed; keeping previous copy", e)
+                lastSupportHistory?.takeIf { it.first == meId }?.second.orEmpty()
             }
         }
         WorkspaceSyncResult(snapshot.await(), history.await())
@@ -240,6 +251,7 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
         // Clear presence while the auth session is still valid so the account
         // goes offline immediately instead of waiting for the staleness window.
         runCatching { updatePresence(false) }
+        lastSupportHistory = null
         try {
             client.auth.signOut()
         } catch (_: Exception) {
@@ -321,11 +333,16 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
             val blocksDeferred = async { client.postgrest["user_blocks"].select().decodeList<BlockDto>() }
             val presenceDeferred = async { client.postgrest["user_presence"].select().decodeList<PresenceDto>() }
             val deletedDeferred = async {
-                runCatching {
+                try {
                     client.postgrest["deleted_messages"].select {
                         filter { eq("user_id", meId) }
                     }.decodeList<DeletedMessageDto>().map { it.message_id }.toSet()
-                }.getOrDefault(emptySet())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("SupabaseWorkspace", "Failed to load deleted_messages", e)
+                    emptySet()
+                }
             }
 
             val members = membersDeferred.await()
@@ -459,13 +476,21 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
             RemoteJson.storagePath(m.file).takeIf { path ->
                 path != null && RemoteJson.decodeFile(m.file)?.uriString.isNullOrBlank()
             }
-        }.distinct().take(20)
+        }.distinct()
         val urlByPath = if (paths.isNotEmpty()) {
-            runCatching {
-                client.storage[ATTACHMENT_BUCKET]
-                    .createSignedUrls((30 * 24 * 3600).seconds, paths)
-                    .associate { it.path to it.signedURL }
-            }.getOrDefault(emptyMap())
+            buildMap {
+                paths.chunked(50).forEach { chunk ->
+                    try {
+                        client.storage[ATTACHMENT_BUCKET]
+                            .createSignedUrls((30 * 24 * 3600).seconds, chunk)
+                            .forEach { put(it.path, it.signedURL) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("SupabaseWorkspace", "Failed to sign attachment URLs chunk", e)
+                    }
+                }
+            }
         } else emptyMap()
         return messages.map { m ->
             val p = RemoteJson.storagePath(m.file)
@@ -527,18 +552,20 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
     ): ChatMessage {
         val meId = currentUserId() ?: error("Not signed in to Supabase")
         val id = UUID.randomUUID().toString()
-        val createdAt = Instant.now().toString()
-        client.postgrest["support_messages"].insert(
+        val inserted = client.postgrest["support_messages"].insert(
             buildJsonObject {
                 put("id", id)
                 put("user_id", meId)
                 put("thread", thread)
                 put("body", text)
                 if (meta != null) put("meta", meta)
-                put("created_at", createdAt)
             },
+        ) {
+            select()
+        }.decodeSingleOrNull<SupportMessageDto>()
+        return supportMessageToUi(
+            inserted ?: SupportMessageDto(id, meId, thread, text, meta, Instant.now().toString()),
         )
-        return supportMessageToUi(SupportMessageDto(id, meId, thread, text, meta, createdAt))
     }
 
     suspend fun deleteSupportMessage(messageId: String) {
@@ -567,16 +594,46 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
     }
 
     suspend fun saveContact(contact: ContactDto) {
-        client.postgrest["contacts"].upsert(contact) {
+        val meId = currentUserId() ?: error("Not signed in")
+        val scoped = contact.copy(owner_id = meId)
+        val existingByLinkedUser = scoped.contact_id?.let { cid ->
+            client.postgrest["contacts"].select {
+                filter {
+                    eq("owner_id", meId)
+                    eq("contact_id", cid)
+                }
+                limit(1)
+            }.decodeSingleOrNull<ContactDto>()
+        }
+        if (existingByLinkedUser != null) {
+            client.postgrest["contacts"].update(
+                body = buildJsonObject {
+                    put("display_name", scoped.display_name)
+                    if (scoped.username != null) put("username", scoped.username)
+                    if (scoped.phone != null) put("phone", scoped.phone)
+                },
+            ) {
+                filter {
+                    eq("id", existingByLinkedUser.id)
+                    eq("owner_id", meId)
+                }
+            }
+            return
+        }
+        client.postgrest["contacts"].upsert(scoped) {
             onConflict = "id"
         }
     }
 
     suspend fun updateContactName(contactId: String, displayName: String) {
+        val meId = currentUserId() ?: return
         client.postgrest["contacts"].update(
             body = buildJsonObject { put("display_name", displayName) },
         ) {
-            filter { eq("id", contactId) }
+            filter {
+                eq("id", contactId)
+                eq("owner_id", meId)
+            }
         }
     }
 
@@ -591,20 +648,63 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
     }
 
     suspend fun deleteContact(contactId: String) {
+        val meId = currentUserId() ?: return
         client.postgrest["contacts"].delete {
-            filter { eq("id", contactId) }
+            filter {
+                eq("id", contactId)
+                eq("owner_id", meId)
+            }
         }
     }
 
     suspend fun replaceBlockedNames(names: List<String>) {
         val meId = currentUserId() ?: return
-        client.postgrest["user_blocks"].delete {
+        val desired = names.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val desiredLower = desired.map { it.lowercase() }.toSet()
+        val existing = client.postgrest["user_blocks"].select {
             filter { eq("owner_id", meId) }
-        }
-        if (names.isNotEmpty()) {
+        }.decodeList<BlockDto>()
+        val existingLower = existing.map { it.name.lowercase() }.toSet()
+        val toAdd = desired.filter { it.lowercase() !in existingLower }
+        if (toAdd.isNotEmpty()) {
+            // Best-effort resolve profile_id so server-side push blocking matches by UUID too.
+            val profileIdByName = buildMap {
+                runCatching {
+                    client.postgrest["visible_profiles"].select().decodeList<ProfileDto>()
+                        .forEach { p ->
+                            if (p.full_name.isNotBlank()) put(p.full_name.lowercase(), p.id)
+                            if (p.username.isNotBlank()) put(p.username.lowercase(), p.id)
+                        }
+                }
+                runCatching {
+                    client.postgrest["contacts"].select {
+                        filter { eq("owner_id", meId) }
+                    }.decodeList<ContactDto>().forEach { c ->
+                        if (c.contact_id != null && c.display_name.isNotBlank()) {
+                            put(c.display_name.lowercase(), c.contact_id)
+                        }
+                    }
+                }
+            }
+            // Insert new blocks before removing old ones so a failed insert never unblocks everyone.
             client.postgrest["user_blocks"].insert(
-                names.distinct().map { buildJsonObject { put("owner_id", meId); put("name", it) } },
+                toAdd.map { name ->
+                    buildJsonObject {
+                        put("owner_id", meId)
+                        put("name", name)
+                        profileIdByName[name.lowercase()]?.let { put("profile_id", it) }
+                    }
+                },
             )
+        }
+        val toRemove = existing.filter { it.name.lowercase() !in desiredLower }
+        for (block in toRemove) {
+            client.postgrest["user_blocks"].delete {
+                filter {
+                    eq("owner_id", meId)
+                    eq("name", block.name)
+                }
+            }
         }
     }
 
@@ -772,7 +872,6 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
                 if (pollJson != null) put("poll", pollJson)
                 val sharedJson = RemoteJson.encodeSharedContact(message.sharedContact)
                 if (sharedJson != null) put("shared_contact", sharedJson)
-                put("created_at", Instant.now().toString())
             },
         )
     }

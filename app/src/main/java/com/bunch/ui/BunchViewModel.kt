@@ -220,6 +220,8 @@ class BunchViewModel(
                             startRemoteSync()
                             startPresenceHeartbeat()
                             return@launch
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             lastError = e
                             if (attempt < 2) delay(500L * (attempt + 1))
@@ -235,7 +237,7 @@ class BunchViewModel(
                             backendError = "Can’t reach the backend: ${lastError?.message?.take(80) ?: "connection error"}",
                         )
                     }
-                    showToast("Offline — showing saved chats")
+                    showToast(if (hasCachedChats) "Offline — showing saved chats" else "Can’t reach the backend")
                     return@launch
                 }
                 updateUiState {
@@ -248,6 +250,8 @@ class BunchViewModel(
                         backendError = null,
                     )
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 // If a persisted session still exists, keep the user signed in and let them retry.
                 if (gw.currentUserId() != null) {
@@ -261,7 +265,7 @@ class BunchViewModel(
                             backendError = "Can’t reach the backend: ${e.message?.take(80) ?: "connection error"}",
                         )
                     }
-                    showToast("Offline — showing saved chats")
+                    showToast(if (hasCachedChats) "Offline — showing saved chats" else "Can’t reach the backend")
                 } else {
                     updateUiState {
                         it.copy(
@@ -570,12 +574,15 @@ class BunchViewModel(
 
     internal suspend fun refreshSupportThread() {
         val repo = gateway ?: return
-        dispatch(
-            WorkspaceEvent.SupportHistoryLoaded(
-                runCatching { repo.loadSupportHistory() }.getOrElse { emptyList() },
-                _state.value.activeChatId,
-            ),
-        )
+        val history = try {
+            repo.loadSupportHistory()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("BunchViewModel", "Support thread refresh failed", e)
+            return
+        }
+        dispatch(WorkspaceEvent.SupportHistoryLoaded(history, _state.value.activeChatId))
     }
 
     internal fun remoteCall(
@@ -591,6 +598,8 @@ class BunchViewModel(
             try {
                 block(repo)
                 if (refresh) scheduleRemoteRefresh()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 showToast("Couldn’t sync: ${e.message?.take(60) ?: "connection error"}")
                 scheduleRemoteRefresh()
@@ -814,6 +823,11 @@ class BunchViewModel(
     fun reactToMessage(index: Int, emoji: String) = reactToMessageImpl(index, emoji)
     fun togglePinSelectedMessage() = togglePinSelectedMessageImpl()
     internal fun removeMessageLocally(chatId: String, messageId: String) = removeMessageLocallyImpl(chatId, messageId)
+    fun retryPendingMessage(chatId: String, messageId: String) = retryPendingMessageImpl(chatId, messageId)
+    fun openPendingMessageSheet(chatId: String, messageId: String) = openPendingMessageSheetImpl(chatId, messageId)
+    fun clearLastSentMessageId(messageId: String) {
+        updateUiState { if (it.lastSentMessageId == messageId) it.copy(lastSentMessageId = null) else it }
+    }
     fun deleteSelectedMessage() = deleteSelectedMessageImpl()
     fun sendMessage(
         text: String,

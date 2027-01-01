@@ -178,7 +178,7 @@ internal fun SettingsAppearanceSection(
                 val selected = option == AppIcons.label(s.appIcon)
                 val res = AppIcons.iconRes(option, s.colorScheme)
                 val preview = remember(res) {
-                    ContextCompat.getDrawable(context, res)!!.toBitmap(156, 156).asImageBitmap()
+                    ContextCompat.getDrawable(context, res)?.toBitmap(156, 156)?.asImageBitmap()
                 }
                 Row(
                     modifier = Modifier
@@ -192,7 +192,11 @@ internal fun SettingsAppearanceSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Image(bitmap = preview, contentDescription = null, modifier = Modifier.size(52.dp))
+                    if (preview != null) {
+                        Image(bitmap = preview, contentDescription = null, modifier = Modifier.size(52.dp))
+                    } else {
+                        Box(modifier = Modifier.size(52.dp))
+                    }
                     Text(
                         text = option,
                         color = colors.ink,

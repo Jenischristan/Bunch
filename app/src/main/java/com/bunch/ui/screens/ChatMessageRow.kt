@@ -11,12 +11,15 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -56,6 +59,8 @@ import com.bunch.data.ChatMessage
 import com.bunch.data.MsgStatus
 import com.bunch.ui.components.AvatarPhoto
 import com.bunch.ui.components.BunchIcons
+import com.bunch.ui.components.DownloadActionBadge
+import com.bunch.ui.components.DownloadBadgeState
 import com.bunch.ui.components.MessageStatusIcon
 import com.bunch.ui.theme.BunchTheme
 import com.bunch.ui.theme.HankenGrotesk
@@ -64,7 +69,7 @@ import kotlinx.coroutines.launch
 
 
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun ChatMessageRow(
     chat: ChatItem,
@@ -92,6 +97,11 @@ internal fun ChatMessageRow(
     onFileClick: () -> Unit,
     onVotePoll: (String) -> Unit,
     onOpenSharedContact: (String) -> Unit,
+    downloadProgress: Float? = null,
+    isDownloaded: Boolean = false,
+    onDownloadClick: () -> Unit = onFileClick,
+    onPendingStatusClick: () -> Unit = {},
+    onEntranceDone: () -> Unit = {},
 ) {
     val colors = BunchTheme.colors
     val isSelected = isSelectedProvider()
@@ -104,8 +114,11 @@ internal fun ChatMessageRow(
 
     LaunchedEffect(animateEntrance) {
         if (animateEntrance) {
-            launch { slideOffset.animateTo(0f, tween(280, easing = CubicBezierEasing(0.3f, 0.8f, 0.3f, 1f))) }
-            launch { alphaAnim.animateTo(1f, tween(260)) }
+            val j1 = launch { slideOffset.animateTo(0f, tween(280, easing = CubicBezierEasing(0.3f, 0.8f, 0.3f, 1f))) }
+            val j2 = launch { alphaAnim.animateTo(1f, tween(260)) }
+            j1.join()
+            j2.join()
+            onEntranceDone()
         }
     }
 
@@ -199,12 +212,15 @@ internal fun ChatMessageRow(
                     // screen's own click handlers, so keep outside touches pass-through.
                     properties = PopupProperties(
                         focusable = false,
-                        clippingEnabled = false,
+                        clippingEnabled = true,
                         dismissOnClickOutside = false,
                     ),
                 ) {
                     ReactionPickerPill(
                         defaultEmoji = defaultEmoji,
+                        showReactions = !chat.isSupport && !message.isSecurityAlert,
+                        showReply = !chat.isSupport && !message.isSecurityAlert,
+                        showCopy = message.text.isNotBlank() && message.poll == null && message.sharedContact == null,
                         onReact = onReact,
                         onReply = onReply,
                         onCopy = onCopy,
@@ -341,33 +357,78 @@ internal fun ChatMessageRow(
                         message.file != null -> {
                             val file = message.file
                             val ext = BunchFormatting.fileExtension(message.text)
+                            val dlState = when {
+                                downloadProgress != null -> DownloadBadgeState.DOWNLOADING
+                                isDownloaded -> DownloadBadgeState.DONE
+                                else -> DownloadBadgeState.IDLE
+                            }
+                            val dlPercent = ((downloadProgress ?: 0f) * 100).toInt().coerceIn(0, 100)
                             when {
-                                file.isImage && !file.uriString.isNullOrBlank() -> {
+                                file.isImage -> {
                                     Column(
                                         modifier = Modifier
-                                            .widthIn(min = 180.dp, max = 250.dp)
-                                            .clickable { onFileClick() },
+                                            .widthIn(min = 190.dp, max = 250.dp)
+                                            .clickable {
+                                                if (!file.uriString.isNullOrBlank()) onFileClick()
+                                                else onDownloadClick()
+                                            },
                                         verticalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .heightIn(min = 140.dp, max = 250.dp)
+                                                .heightIn(min = 148.dp, max = 250.dp)
                                                 .clip(RoundedCornerShape(12.dp))
-                                                .background(Color(0x22000000)),
+                                                .background(Color(0x2A000000)),
                                         ) {
-                                            AsyncImage(
-                                                model = remember(file.uriString) {
-                                                    ImageRequest.Builder(context)
-                                                        .data(file.uriString)
-                                                        .size(640, 640)
-                                                        .build()
-                                                },
-                                                contentDescription = message.text,
-                                                contentScale = ContentScale.Crop,
+                                            if (!file.uriString.isNullOrBlank()) {
+                                                AsyncImage(
+                                                    model = remember(file.uriString) {
+                                                        ImageRequest.Builder(context)
+                                                            .data(file.uriString)
+                                                            .size(640, 640)
+                                                            .build()
+                                                    },
+                                                    contentDescription = message.text,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = 148.dp, max = 250.dp),
+                                                )
+                                            } else {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .align(Alignment.Center)
+                                                        .padding(16.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = BunchIcons.FileFill,
+                                                        contentDescription = message.text,
+                                                        tint = bubbleFg.copy(alpha = 0.8f),
+                                                        modifier = Modifier.size(34.dp),
+                                                    )
+                                                    Text(
+                                                        text = file.fileName.ifBlank { message.text.ifBlank { "Image" } },
+                                                        color = bubbleFg.copy(alpha = 0.9f),
+                                                        fontFamily = HankenGrotesk,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 13.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                            DownloadActionBadge(
+                                                state = dlState,
+                                                progress = downloadProgress ?: 0f,
+                                                onClick = onDownloadClick,
+                                                containerColor = Color.Black.copy(alpha = 0.56f),
+                                                contentColor = Color.White,
                                                 modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .heightIn(min = 140.dp, max = 250.dp),
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(4.dp),
                                             )
                                             Box(
                                                 modifier = Modifier
@@ -378,7 +439,11 @@ internal fun ChatMessageRow(
                                                     .padding(horizontal = 7.dp, vertical = 2.dp),
                                             ) {
                                                 Text(
-                                                    text = file.size,
+                                                    text = when (dlState) {
+                                                        DownloadBadgeState.DOWNLOADING -> "Downloading $dlPercent%"
+                                                        DownloadBadgeState.DONE -> "Saved · ${file.size}"
+                                                        DownloadBadgeState.IDLE -> file.size
+                                                    },
                                                     color = Color.White,
                                                     fontFamily = HankenGrotesk,
                                                     fontSize = 11.sp,
@@ -400,13 +465,16 @@ internal fun ChatMessageRow(
                                 file.isVideo -> {
                                     Row(
                                         modifier = Modifier
-                                            .widthIn(min = 210.dp)
+                                            .widthIn(min = 224.dp)
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(Color(0x33888888))
-                                            .clickable { onFileClick() }
-                                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                                            .clickable {
+                                                if (isDownloaded && !file.uriString.isNullOrBlank()) onFileClick()
+                                                else onDownloadClick()
+                                            }
+                                            .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Box(
                                             modifier = Modifier
@@ -422,7 +490,7 @@ internal fun ChatMessageRow(
                                                 modifier = Modifier.size(28.dp),
                                             )
                                         }
-                                        Column {
+                                        Column(modifier = Modifier.weight(1f, fill = false)) {
                                             Text(
                                                 text = highlightedText,
                                                 color = bubbleFg,
@@ -433,32 +501,48 @@ internal fun ChatMessageRow(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
-                                                text = "Video · $ext · ${file.size}",
-                                                color = bubbleFg.copy(alpha = 0.78f),
+                                                text = when (dlState) {
+                                                    DownloadBadgeState.DOWNLOADING -> "Downloading… $dlPercent%"
+                                                    DownloadBadgeState.DONE -> if (!file.uriString.isNullOrBlank()) "Saved · Tap to play" else "Saved · ${file.size}"
+                                                    DownloadBadgeState.IDLE -> "Video · $ext · ${file.size}"
+                                                },
+                                                color = bubbleFg.copy(alpha = 0.8f),
                                                 fontFamily = HankenGrotesk,
                                                 fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
+                                        DownloadActionBadge(
+                                            state = dlState,
+                                            progress = downloadProgress ?: 0f,
+                                            onClick = onDownloadClick,
+                                            containerColor = if (message.isMe) Color.White.copy(alpha = 0.22f) else colors.hot.copy(alpha = 0.14f),
+                                            contentColor = if (message.isMe) Color.White else colors.hot,
+                                        )
                                     }
                                 }
                                 else -> {
                                     Row(
                                         modifier = Modifier
-                                            .widthIn(min = 200.dp)
+                                            .widthIn(min = 220.dp)
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(Color(0x33888888))
-                                            .clickable { onFileClick() }
-                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            .clickable {
+                                                if (isDownloaded && !file.uriString.isNullOrBlank()) onFileClick()
+                                                else onDownloadClick()
+                                            }
+                                            .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Icon(
                                             imageVector = BunchIcons.FileFill,
                                             contentDescription = "File",
                                             tint = bubbleFg,
-                                            modifier = Modifier.size(32.dp),
+                                            modifier = Modifier.size(30.dp),
                                         )
-                                        Column {
+                                        Column(modifier = Modifier.weight(1f, fill = false)) {
                                             Text(
                                                 text = highlightedText,
                                                 color = bubbleFg,
@@ -469,12 +553,25 @@ internal fun ChatMessageRow(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
-                                                text = "$ext file, ${file.size}",
-                                                color = bubbleFg.copy(alpha = 0.75f),
+                                                text = when (dlState) {
+                                                    DownloadBadgeState.DOWNLOADING -> "Downloading… $dlPercent%"
+                                                    DownloadBadgeState.DONE -> if (!file.uriString.isNullOrBlank()) "Saved · Tap to open" else "Saved · ${file.size}"
+                                                    DownloadBadgeState.IDLE -> "$ext file, ${file.size}"
+                                                },
+                                                color = bubbleFg.copy(alpha = 0.78f),
                                                 fontFamily = HankenGrotesk,
                                                 fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
+                                        DownloadActionBadge(
+                                            state = dlState,
+                                            progress = downloadProgress ?: 0f,
+                                            onClick = onDownloadClick,
+                                            containerColor = if (message.isMe) Color.White.copy(alpha = 0.22f) else colors.hot.copy(alpha = 0.14f),
+                                            contentColor = if (message.isMe) Color.White else colors.hot,
+                                        )
                                     }
                                 }
                             }
@@ -515,12 +612,29 @@ internal fun ChatMessageRow(
 
                 if (message.isMe) {
                     val st = message.status ?: MsgStatus.SENT
-                    MessageStatusIcon(
-                        status = st,
-                        deliveredTint = colors.soft,
-                        readTint = colors.hot,
-                        size = 16.dp,
-                    )
+                    if (st == MsgStatus.PENDING) {
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .clickable(onClick = onPendingStatusClick),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MessageStatusIcon(
+                                status = st,
+                                deliveredTint = colors.soft,
+                                readTint = colors.hot,
+                                size = 18.dp,
+                            )
+                        }
+                    } else {
+                        MessageStatusIcon(
+                            status = st,
+                            deliveredTint = colors.soft,
+                            readTint = colors.hot,
+                            size = 16.dp,
+                        )
+                    }
                     if (chat.isGroup) {
                         AvatarPhoto(
                             photoRef = mePhoto,
@@ -533,26 +647,34 @@ internal fun ChatMessageRow(
                 }
 
                 if (message.reactions.isNotEmpty()) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier
-                            .padding(top = 2.dp, start = if (chat.isGroup && !message.isMe) 34.dp else 8.dp, end = if (chat.isGroup && message.isMe) 34.dp else 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            .padding(
+                                top = 4.dp,
+                                start = if (chat.isGroup && !message.isMe) 34.dp else 8.dp,
+                                end = if (chat.isGroup && message.isMe) 34.dp else 8.dp,
+                            ),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         message.reactions.forEach { (emoji, count) ->
+                            val isMine = message.myReaction == emoji
                             Box(
                                 modifier = Modifier
-                                    .heightIn(min = 24.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .heightIn(min = 28.dp)
                                     .clip(CircleShape)
-                                    .background(colors.chip)
+                                    .background(if (isMine) colors.hot.copy(alpha = 0.24f) else colors.chip)
                                     .clickable { onReact(emoji) }
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = "$emoji $count",
-                                    color = colors.ink,
+                                    color = if (isMine) colors.hot else colors.ink,
                                     fontFamily = HankenGrotesk,
-                                    fontSize = 11.5.sp,
+                                    fontWeight = if (isMine) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 12.sp,
                                 )
                             }
                         }
@@ -575,24 +697,20 @@ internal fun messageContentType(message: ChatMessage): String = when {
 }
 
 internal fun highlightQuery(text: String, query: String): AnnotatedString {
-    if (query.isBlank()) return AnnotatedString(text)
+    if (query.isBlank() || text.isEmpty()) return AnnotatedString(text)
+    val style = SpanStyle(
+        background = Color(0xFFFFE58F),
+        color = Color(0xFF062B33),
+    )
     return buildAnnotatedString {
         append(text)
-        var start = 0
-        val lowerText = text.lowercase()
-        val lowerQ = query.lowercase()
-        while (true) {
-            val idx = lowerText.indexOf(lowerQ, start)
-            if (idx < 0) break
-            addStyle(
-                style = SpanStyle(
-                    background = Color(0xFFFFE58F),
-                    color = Color(0xFF062B33),
-                ),
-                start = idx,
-                end = idx + lowerQ.length,
-            )
-            start = idx + lowerQ.length
+        val regex = Regex(Regex.escape(query), RegexOption.IGNORE_CASE)
+        regex.findAll(text).forEach { match ->
+            val start = match.range.first.coerceIn(0, text.length)
+            val end = (match.range.last + 1).coerceIn(start, text.length)
+            if (end > start) {
+                addStyle(style = style, start = start, end = end)
+            }
         }
     }
 }

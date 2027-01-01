@@ -116,6 +116,9 @@ fun CircularRevealSnapshotOverlay(
                     )
                     val circlePath = Path()
                     onDrawBehind {
+                        if (imageBitmap.width != dstSize.width || imageBitmap.height != dstSize.height) {
+                            return@onDrawBehind
+                        }
                         // rewind() retains the native path buffers across animation frames.
                         circlePath.rewind()
                         circlePath.addOval(

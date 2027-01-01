@@ -231,13 +231,6 @@ internal fun BunchAppRoot(
                 }
             }
 
-            // Layer 7: Toast banner
-            BunchToast(
-                message = state.toastMessage,
-                bottomPadding = if (activeChat != null) 90.dp else 86.dp,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-
             // Layer 50: Onboarding & Splash overlays
             AnimatedVisibility(
                 visible = state.showOnboarding,
@@ -265,6 +258,13 @@ internal fun BunchAppRoot(
                 dialog = state.dialog,
                 onDismiss = vm::dismissDialog,
                 onErrorToast = vm::showToast,
+            )
+
+            // Layer 100: Toast banner (above onboarding, splash, and bottom sheets)
+            BunchToast(
+                message = state.toastMessage,
+                bottomPadding = if (state.dialog != null) 28.dp else if (activeChat != null) 90.dp else 86.dp,
+                modifier = Modifier.align(Alignment.BottomCenter),
             )
         } // end of unlocked content
 

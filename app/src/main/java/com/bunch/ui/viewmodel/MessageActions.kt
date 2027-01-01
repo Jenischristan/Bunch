@@ -187,21 +187,71 @@ internal fun BunchViewModel.removeMessageLocallyImpl(chatId: String, messageId: 
     updateUiState { it.copy(selectedMessageId = null) }
     }
 
+internal fun BunchViewModel.retryPendingMessageImpl(chatId: String, messageId: String) {
+    val c = _state.value.chats.firstOrNull { it.id == chatId } ?: return
+    val target = c.history?.firstOrNull { it.id == messageId } ?: return
+    val repo = gateway
+    if (!remoteSessionActive || repo == null) {
+        showToast("Not connected to backend")
+        return
+    }
+    updateUiState { it.copy(selectedMessageId = null) }
+    val alreadyQueued = workspace.pendingSends.any { it.message.id == messageId && it.chatId == chatId }
+    if (alreadyQueued) {
+        drainPendingSends()
+        showToast("Retrying message…")
+        return
+    }
+    viewModelScope.launch {
+        try {
+            val action = if (c.isSupport) {
+                WorkspaceCommand.MessageAction.SendSupport(target.text, thread = "support")
+            } else {
+                WorkspaceCommand.MessageAction.Send(
+                    message = target,
+                    chatId = chatId,
+                    attachmentBytes = remoteAttachmentBytes[messageId],
+                    nameToUserId = workspace.nameToUserId,
+                )
+            }
+            repo.submit(WorkspaceCommand.ManageMessage(action))
+            remoteAttachmentBytes.remove(messageId)
+            dispatch(WorkspaceEvent.SendSettled(chatId, messageId, MsgStatus.SENT))
+            if (c.isSupport) refreshSupportThread() else scheduleRemoteRefresh()
+            showToast("Message sent")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            showToast(errorMessage(e, "Couldn’t send message"))
+        }
+    }
+}
+
+internal fun BunchViewModel.openPendingMessageSheetImpl(chatId: String, messageId: String) {
+    val c = _state.value.chats.firstOrNull { it.id == chatId } ?: return
+    val target = c.history?.firstOrNull { it.id == messageId } ?: return
+    if (target.status != MsgStatus.PENDING) return
+    openActionSheet(
+        title = "This message is still waiting to be sent.",
+        actions = listOf(
+            SheetAction("Retry sending") {
+                retryPendingMessage(chatId, messageId)
+            },
+            SheetAction("Cancel sending", isDanger = true) {
+                removeMessageLocally(chatId, messageId)
+                showToast("Message cancelled")
+            },
+            SheetAction("Keep") {},
+        ),
+    )
+}
+
 internal fun BunchViewModel.deleteSelectedMessageImpl() {
     val c = _state.value.activeChat ?: return
     val selectedId = _state.value.selectedMessageId ?: return
     val target = c.history?.firstOrNull { it.id == selectedId } ?: return
     if (target.status == MsgStatus.PENDING) {
-        openActionSheet(
-            title = "This message is still waiting to be sent.",
-            actions = listOf(
-                SheetAction("Cancel sending", isDanger = true) {
-                    removeMessageLocally(c.id, target.id)
-                    showToast("Message cancelled")
-                },
-                SheetAction("Keep") {},
-            ),
-        )
+        openPendingMessageSheetImpl(c.id, target.id)
         return
     }
     if (!remoteSessionActive || gateway == null) {

@@ -20,6 +20,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,22 +65,28 @@ internal fun ChatListBody(
     val colors = BunchTheme.colors
     val haptics = LocalHapticFeedback.current
 
-    if (state.isOffline) {
+    if (state.isOffline && state.previewMode != PreviewMode.ERROR) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(colors.fill)
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                "Offline — showing saved chats",
-                fontSize = 12.sp,
+                text = "Offline — showing saved chats",
+                fontSize = 12.5.sp,
                 color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = { vm.retryLoadChats() }) {
-                Text("Retry", fontSize = 12.sp, color = colors.hot)
+            TextButton(
+                onClick = { vm.retryLoadChats() },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("Retry", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.hot)
             }
         }
     }
@@ -138,7 +147,7 @@ internal fun ChatListBody(
                             MainTab.FAVOURITES -> c.isFav && hasMessages
                             else -> !c.isGroup && hasMessages
                         }
-                        matchesTab && (c.name + c.lastMessage).lowercase().contains(q)
+                        matchesTab && "${c.name} ${c.lastMessage}".lowercase().contains(q)
                     }
                     .sortedByDescending { if (it.isPinned) 1 else 0 }
             }
@@ -198,13 +207,14 @@ internal fun ChatRowItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = if (isSelected) 8.dp else 0.dp)
             .clip(if (isSelected) RoundedCornerShape(16.dp) else RoundedCornerShape(0.dp))
             .background(rowBg)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(horizontal = 16.dp, vertical = 11.dp)
+            .padding(horizontal = if (isSelected) 8.dp else 16.dp, vertical = 11.dp)
             .testTag("chat_row_${item.id}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -218,15 +228,37 @@ internal fun ChatRowItem(
             onlineBorderColor = colors.bg,
         )
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.name,
-                color = colors.ink,
-                fontFamily = HankenGrotesk,
-                fontWeight = FontWeight.Bold,
-                fontSize = 17.3.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = item.name,
+                    color = colors.ink,
+                    fontFamily = HankenGrotesk,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.3.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (item.isMuted) {
+                    Icon(
+                        imageVector = Icons.Rounded.NotificationsOff,
+                        contentDescription = "Muted",
+                        tint = colors.soft,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+                if (item.isBlocked) {
+                    Icon(
+                        imageVector = Icons.Rounded.Block,
+                        contentDescription = "Blocked",
+                        tint = colors.danger,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(1.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -241,12 +273,15 @@ internal fun ChatRowItem(
                     )
                 }
                 Text(
-                    text = item.lastMessage,
+                    text = item.lastMessage.ifBlank {
+                        if (item.isGroup) "No messages yet" else "Start a conversation"
+                    },
                     color = colors.soft,
                     fontFamily = HankenGrotesk,
                     fontSize = 15.2.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
             }
         }

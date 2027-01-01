@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -226,7 +227,7 @@ fun AppLockScreen(
                 fontSize = 14.5.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
-                    .height(22.dp)
+                    .heightIn(min = 22.dp)
                     .padding(horizontal = 16.dp),
             )
 

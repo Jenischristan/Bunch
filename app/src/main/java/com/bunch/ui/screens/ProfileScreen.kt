@@ -249,14 +249,17 @@ fun ProfileScreen(
                                     horizontalArrangement = Arrangement.Center,
                                 ) {
                                     if (chat != null) {
-                                        ProfileQuickAction(
-                                            icon = BunchIcons.Edit2Line,
-                                            label = "Edit",
-                                            onClick = {
-                                                if (chat.isGroup) vm.openEditGroupOverlay(chat.id)
-                                                else vm.openEditContactNameOverlay(chat.id)
-                                            },
-                                        )
+                                        if (!chat.isSupport) {
+                                            ProfileQuickAction(
+                                                icon = BunchIcons.Edit2Line,
+                                                label = "Edit",
+                                                onClick = {
+                                                    if (chat.isGroup) vm.openEditGroupOverlay(chat.id)
+                                                    else vm.openEditContactNameOverlay(chat.id)
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
                                         ProfileQuickAction(
                                             icon = BunchIcons.SearchLine,
                                             label = "Search",
@@ -264,37 +267,46 @@ fun ProfileScreen(
                                                 if (state.activeChatId != chat.id) vm.openChat(chat.id)
                                                 vm.openChatSearchDirectly()
                                             },
+                                            modifier = Modifier.weight(1f),
                                         )
-                                        ProfileQuickAction(
-                                            icon = if (chat.isFav) BunchIcons.HeartFill else BunchIcons.HeartLine,
-                                            label = "Favourite",
-                                            onClick = { vm.toggleProfileFav(chat.id) },
-                                        )
-                                        ProfileQuickAction(
-                                            icon = if (chat.isMuted) BunchIcons.NotificationOffLine else BunchIcons.NotificationLine,
-                                            label = if (chat.isMuted) "Unmute" else "Mute",
-                                            onClick = { vm.toggleMute(chat.id) },
-                                        )
+                                        if (!chat.isSupport) {
+                                            ProfileQuickAction(
+                                                icon = if (chat.isFav) BunchIcons.HeartFill else BunchIcons.HeartLine,
+                                                label = "Favourite",
+                                                onClick = { vm.toggleProfileFav(chat.id) },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            ProfileQuickAction(
+                                                icon = if (chat.isMuted) BunchIcons.NotificationOffLine else BunchIcons.NotificationLine,
+                                                label = if (chat.isMuted) "Unmute" else "Mute",
+                                                onClick = { vm.toggleMute(chat.id) },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
                                     } else {
                                         ProfileQuickAction(
                                             icon = BunchIcons.Edit2Line,
                                             label = "Edit",
                                             onClick = { vm.openEditMeOverlay() },
+                                            modifier = Modifier.weight(1f),
                                         )
                                         ProfileQuickAction(
                                             icon = BunchIcons.ShareForwardLine,
                                             label = "Share",
                                             onClick = { vm.shareUsername(name) },
+                                            modifier = Modifier.weight(1f),
                                         )
                                         ProfileQuickAction(
                                             icon = BunchIcons.HeartLine,
                                             label = "Favourites",
                                             onClick = { vm.selectTab(MainTab.FAVOURITES) },
+                                            modifier = Modifier.weight(1f),
                                         )
                                         ProfileQuickAction(
                                             icon = BunchIcons.NotificationLine,
                                             label = "Alerts",
                                             onClick = { vm.openSettingsScreen("notify") },
+                                            modifier = Modifier.weight(1f),
                                         )
                                     }
                                 }
@@ -311,7 +323,7 @@ fun ProfileScreen(
                                     if (!info?.birthday.isNullOrBlank()) {
                                         ProfileInfoRow(
                                             icon = BunchIcons.CakeLine,
-                                            value = info.birthday,
+                                            value = BunchFormatting.formatBirthdayLong(info.birthday),
                                             label = "Birthday",
                                         )
                                     }
@@ -327,18 +339,20 @@ fun ProfileScreen(
                                 // Secondary actions section
                                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                                     if (chat != null) {
-                                        if (!chat.isGroup) {
+                                        if (!chat.isGroup && !chat.isSupport) {
                                             ProfileRowButton(
                                                 icon = BunchIcons.UserAddLine,
                                                 label = "Add to group",
                                                 onClick = { vm.openAddPersonToGroupSheet(chat.name) },
                                             )
                                         }
-                                        ProfileRowButton(
-                                            icon = BunchIcons.ShareForwardLine,
-                                            label = if (chat.isGroup) "Share group" else "Share profile",
-                                            onClick = { vm.shareUsername(chat.name) },
-                                        )
+                                        if (!chat.isSupport) {
+                                            ProfileRowButton(
+                                                icon = BunchIcons.ShareForwardLine,
+                                                label = if (chat.isGroup) "Share group" else "Share profile",
+                                                onClick = { vm.shareUsername(chat.name) },
+                                            )
+                                        }
                                         ProfileRowButton(
                                             icon = BunchIcons.FileFill,
                                             label = "Export chat",
@@ -409,6 +423,7 @@ fun ProfileScreen(
                                                         fontSize = 15.5.sp,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false),
                                                     )
                                                     if (!flare.isNullOrBlank()) {
                                                         Spacer(modifier = Modifier.width(6.dp))
@@ -489,7 +504,7 @@ fun ProfileScreen(
 
                                 // Danger actions
                                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                                    if (chat != null) {
+                                    if (chat != null && !chat.isSupport) {
                                         ProfileRowButton(
                                             icon = BunchIcons.ForbidCircleLine,
                                             label = when {
@@ -514,7 +529,7 @@ fun ProfileScreen(
                                                 onClick = { vm.promptLeaveGroup(chat.id) },
                                             )
                                         }
-                                    } else {
+                                    } else if (chat == null) {
                                         ProfileRowButton(
                                             icon = BunchIcons.CloseLine,
                                             label = "Log out",

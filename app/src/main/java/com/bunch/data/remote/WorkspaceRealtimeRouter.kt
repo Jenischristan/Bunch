@@ -37,11 +37,12 @@ internal object WorkspaceRealtimeRouter {
                     RealtimeWorkspaceDecoder.decode(action, activeChatId, currentUserId, userIdToName, nowMs)
                 else -> null
             }
-            "support_messages" -> if (action is PostgresAction.Insert) {
-                RealtimeWorkspaceDecoder.decode(action, activeChatId, currentUserId, userIdToName, nowMs)
-                    ?: WorkspaceEvent.RefreshRequested
-            } else {
-                null
+            "support_messages" -> when (action) {
+                is PostgresAction.Insert ->
+                    RealtimeWorkspaceDecoder.decode(action, activeChatId, currentUserId, userIdToName, nowMs)
+                        ?: WorkspaceEvent.RefreshRequested
+                is PostgresAction.Delete -> WorkspaceEvent.RefreshRequested
+                else -> null
             }
             else -> when (action) {
                 is PostgresAction.Insert, is PostgresAction.Update, is PostgresAction.Delete ->

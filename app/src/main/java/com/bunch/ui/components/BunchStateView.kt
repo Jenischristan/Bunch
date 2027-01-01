@@ -69,7 +69,7 @@ fun BunchStateView(
             Spacer(modifier = Modifier.height(16.dp))
             Box(
                 modifier = Modifier
-                    .heightIn(min = 44.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(colors.tabActive)
                     .clickable(onClick = onButtonClick)

@@ -51,7 +51,14 @@ internal fun BunchViewModel.openForwardOverlayImpl(msg: ChatMessage) {
 internal fun BunchViewModel.forwardMessageToImpl(chatId: String, msg: ChatMessage) {
     updateUiState { it.copy(newChatRoute = null) }
     openChat(chatId)
-    sendMessage(text = msg.text, chatIdOverride = chatId, forwarded = true, file = msg.file)
+    sendMessage(
+        text = msg.text,
+        chatIdOverride = chatId,
+        forwarded = true,
+        file = msg.file,
+        poll = msg.poll,
+        sharedContact = msg.sharedContact,
+    )
     showToast("Forwarded")
     }
 
@@ -126,7 +133,38 @@ internal fun BunchViewModel.saveContactNameImpl(chatId: String, newNameRaw: Stri
         return
     }
     if (oldName != newName) {
-        remoteCall(refresh = true) { it.submit(WorkspaceCommand.ManageAccount(WorkspaceCommand.AccountAction.RenameContactByDisplayName(oldName, newName))) }
+        val otherUserId = if (!c.isGroup && !c.isSupport) workspace.chatDirectOtherId[chatId] else null
+        val wasBlocked = oldName in _state.value.blockedNames
+        if (wasBlocked) {
+            updateUiState { s ->
+                s.copy(blockedNames = (s.blockedNames - oldName) + newName)
+            }
+        }
+        remoteCall(refresh = true) { repo ->
+            if (otherUserId != null) {
+                repo.submit(
+                    WorkspaceCommand.ManageAccount(
+                        WorkspaceCommand.AccountAction.SaveContact(
+                            id = UUID.randomUUID().toString(),
+                            ownerId = repo.currentUserId().orEmpty(),
+                            contactId = otherUserId,
+                            displayName = newName,
+                            username = _state.value.usernames[oldName]?.takeIf { it.isNotBlank() },
+                            phone = _state.value.personInfo[oldName]?.phone?.takeIf { it.isNotBlank() },
+                        ),
+                    ),
+                )
+            } else {
+                repo.submit(WorkspaceCommand.ManageAccount(WorkspaceCommand.AccountAction.RenameContactByDisplayName(oldName, newName)))
+            }
+            if (wasBlocked) {
+                repo.submit(
+                    WorkspaceCommand.ManageAccount(
+                        WorkspaceCommand.AccountAction.ReplaceBlockedNames(_state.value.blockedNames.toList()),
+                    ),
+                )
+            }
+        }
     }
     updateUiState { it.copy(newChatRoute = null) }
     }
@@ -347,15 +385,33 @@ internal fun BunchViewModel.saveNewContactImpl(idRaw: String, firstRaw: String, 
     val id = idRaw.trim()
     val typed = BunchFormatting.sanitizeName("$firstRaw $lastRaw")
     val isPhone = Regex("^\\+?[\\d ]{8,}$").matches(id)
+    if (id.isBlank() && typed.isBlank()) {
+        showToast("Enter a username or phone number")
+        return
+    }
     remoteCall(refresh = true) { repo ->
         // lookup_profile is security-definer and can resolve profiles that RLS hides from
         // loadWorkspace(), so use its id directly instead of looking it up by display name.
-        val profile = runCatching { repo.submit(WorkspaceCommand.Lookup(WorkspaceCommand.LookupAction.Profile(id))) as? WorkspaceResult.ProfileLookup }.getOrNull()
+        val profile = if (id.isNotBlank()) {
+            try {
+                repo.submit(WorkspaceCommand.Lookup(WorkspaceCommand.LookupAction.Profile(id))) as? WorkspaceResult.ProfileLookup
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showToast(errorMessage(e, "Couldn’t look up that user"))
+                return@remoteCall
+            }
+        } else null
         val localHit = if (profile == null) lookupContact(id) else null
         val foundName = profile?.fullName?.ifBlank { profile.username } ?: localHit?.first
         val foundUsername = profile?.username?.ifBlank { null } ?: localHit?.second
         val foundPhone = profile?.phone ?: localHit?.third
         val foundUserId = profile?.id ?: foundName?.let { workspace.nameToUserId[it] }
+        val meId = repo.currentUserId()
+        if (foundUserId != null && meId != null && foundUserId == meId) {
+            showToast("That’s your own account")
+            return@remoteCall
+        }
         val desiredName = typed.ifBlank { foundName.orEmpty() }
         if (desiredName.isBlank()) {
             showToast(if (!isPhone) "No one found with that username" else "Enter a first name")
@@ -367,7 +423,7 @@ internal fun BunchViewModel.saveNewContactImpl(idRaw: String, firstRaw: String, 
         }
         repo.submit(WorkspaceCommand.ManageAccount(WorkspaceCommand.AccountAction.SaveContact(
                 id = UUID.randomUUID().toString(),
-                ownerId = repo.currentUserId().orEmpty(),
+                ownerId = meId.orEmpty(),
                 contactId = foundUserId,
                 displayName = desiredName,
                 username = foundUsername,

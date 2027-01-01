@@ -52,8 +52,12 @@ internal object RealtimeWorkspaceDecoder {
     }
 
     private fun decodeUpdate(action: PostgresAction.Update): WorkspaceEvent? {
-        val dto = runCatching { action.decodeRecordOrNull<MessageDto>() }.getOrNull() ?: return null
-        val status = statusFromRemote(dto.status) ?: return null
+        val dto = runCatching { action.decodeRecordOrNull<MessageDto>() }.getOrNull()
+            ?: return WorkspaceEvent.RefreshRequested
+        if (dto.kind == "poll" || dto.kind == "contact" || dto.kind == "file") {
+            return WorkspaceEvent.RefreshRequested
+        }
+        val status = statusFromRemote(dto.status) ?: return WorkspaceEvent.RefreshRequested
         return WorkspaceEvent.MessageStatusChanged(dto.chat_id, dto.id, status, dto.pinned)
     }
 }

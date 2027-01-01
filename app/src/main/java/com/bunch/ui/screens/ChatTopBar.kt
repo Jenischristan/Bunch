@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,8 +52,108 @@ internal fun ChatTopBar(
     vm: BunchViewModel,
 ) {
     val colors = BunchTheme.colors
-    val selIdx = state.selectedMessageIndex
+    val selId = state.selectedMessageId
     val history = chat.history.orEmpty()
+    if (selId != null) {
+        val selMsg = history.firstOrNull { it.id == selId }
+        val actionable = selMsg != null && !selMsg.isDeleted && !selMsg.isSystem
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(start = 2.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = { vm.selectMessageById(null) },
+                modifier = Modifier.testTag("msg_selection_close_btn"),
+            ) {
+                Icon(
+                    imageVector = BunchIcons.CloseLine,
+                    contentDescription = "Clear selection",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Text(
+                text = "1 selected",
+                color = Color.White,
+                fontFamily = HankenGrotesk,
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp),
+            )
+            if (actionable && !selMsg.isSecurityAlert) {
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .padding(end = 2.dp)
+                        .clip(CircleShape)
+                        .clickable { vm.openForwardOverlay(selMsg) }
+                        .padding(horizontal = 4.dp)
+                        .testTag("msg_forward_btn"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.2f))
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = BunchIcons.ShareForwardLine,
+                            contentDescription = "Forward message",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Forward",
+                            color = Color.White,
+                            fontFamily = HankenGrotesk,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.5.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            if (actionable && !chat.isSupport && !selMsg.isSecurityAlert) {
+                IconButton(
+                    onClick = { vm.togglePinSelectedMessage() },
+                    modifier = Modifier.testTag("msg_pin_btn"),
+                ) {
+                    Icon(
+                        imageVector = if (selMsg.pinned) BunchIcons.PinLine else BunchIcons.PinFill,
+                        contentDescription = if (selMsg.pinned) "Unpin message" else "Pin message",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            if (actionable) {
+                IconButton(
+                    onClick = { vm.deleteSelectedMessage() },
+                    modifier = Modifier.testTag("msg_delete_btn"),
+                ) {
+                    Icon(
+                        imageVector = BunchIcons.Delete2Fill,
+                        contentDescription = "Delete message",
+                        tint = LagoonChatDanger,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
+        return
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -118,6 +219,7 @@ internal fun ChatTopBar(
             Row(
                 modifier = Modifier
                     .weight(1f)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable { vm.openProfile(chat.id) }
                     .padding(vertical = 4.dp)
@@ -147,7 +249,14 @@ internal fun ChatTopBar(
                             chat.isSupport -> "Support"
                             chat.isGroup -> "${chat.members.size} members"
                             chat.isOnline -> "Online"
-                            chat.lastSeen != null -> "Last seen ${BunchFormatting.formatTime12(chat.lastSeen)}"
+                            chat.lastSeen != null -> {
+                                val raw = chat.lastSeen.trim()
+                                if (raw.startsWith("last seen", ignoreCase = true)) {
+                                    raw.replaceFirstChar { it.uppercaseChar() }
+                                } else {
+                                    "Last seen ${BunchFormatting.formatTime12(raw)}"
+                                }
+                            }
                             else -> "Offline"
                         },
                         color = Color.White.copy(alpha = 0.85f),
@@ -159,75 +268,38 @@ internal fun ChatTopBar(
                 }
             }
 
-            if (selIdx != null) {
-                val selMsg = history.getOrNull(selIdx)
-                IconButton(
-                    onClick = { if (selMsg != null) vm.openForwardOverlay(selMsg) },
-                    modifier = Modifier.testTag("msg_forward_btn"),
-                ) {
-                    Icon(
-                        imageVector = BunchIcons.ShareForwardLine,
-                        contentDescription = "Forward message",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-                IconButton(
-                    onClick = { vm.togglePinSelectedMessage() },
-                    modifier = Modifier.testTag("msg_pin_btn"),
-                ) {
-                    Icon(
-                        imageVector = if (selMsg?.pinned == true) BunchIcons.PinLine else BunchIcons.PinFill,
-                        contentDescription = if (selMsg?.pinned == true) "Unpin message" else "Pin message",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-                IconButton(
-                    onClick = { vm.deleteSelectedMessage() },
-                    modifier = Modifier.testTag("msg_delete_btn"),
-                ) {
-                    Icon(
-                        imageVector = BunchIcons.Delete2Fill,
-                        contentDescription = "Delete message",
-                        tint = LagoonChatDanger,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            } else {
-                IconButton(
-                    onClick = { vm.toggleChatSearch() },
-                    modifier = Modifier.testTag("chat_search_button"),
-                ) {
-                    Icon(
-                        imageVector = BunchIcons.SearchLine,
-                        contentDescription = "Search messages",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-                IconButton(
-                    onClick = { vm.toggleActiveChatFav() },
-                    modifier = Modifier.testTag("chat_fav_button"),
-                ) {
-                    Icon(
-                        imageVector = if (chat.isFav) BunchIcons.HeartFill else BunchIcons.HeartLine,
-                        contentDescription = "Favourite",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-                IconButton(
-                    onClick = { vm.openChatMoreSheet() },
-                    modifier = Modifier.testTag("chat_more_button"),
-                ) {
-                    Icon(
-                        imageVector = BunchIcons.More2Fill,
-                        contentDescription = "Chat options",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
+            IconButton(
+                onClick = { vm.toggleChatSearch() },
+                modifier = Modifier.testTag("chat_search_button"),
+            ) {
+                Icon(
+                    imageVector = BunchIcons.SearchLine,
+                    contentDescription = "Search messages",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            IconButton(
+                onClick = { vm.toggleActiveChatFav() },
+                modifier = Modifier.testTag("chat_fav_button"),
+            ) {
+                Icon(
+                    imageVector = if (chat.isFav) BunchIcons.HeartFill else BunchIcons.HeartLine,
+                    contentDescription = "Favourite",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            IconButton(
+                onClick = { vm.openChatMoreSheet() },
+                modifier = Modifier.testTag("chat_more_button"),
+            ) {
+                Icon(
+                    imageVector = BunchIcons.More2Fill,
+                    contentDescription = "Chat options",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
             }
         }
     }

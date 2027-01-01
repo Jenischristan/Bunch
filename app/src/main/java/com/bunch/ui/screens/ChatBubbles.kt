@@ -7,7 +7,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -112,7 +114,7 @@ internal fun PollBubbleContent(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 42.dp)
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(trackBg)
                         .clickable { onVote(opt.id) },
@@ -148,7 +150,7 @@ internal fun PollBubbleContent(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = if (totalVotes > 0) "${(pct * 100).toInt()}%" else "${opt.voters.size}",
+                            text = "${(pct * 100).toInt()}%",
                             color = bubbleFg.copy(alpha = 0.85f),
                             fontFamily = HankenGrotesk,
                             fontWeight = FontWeight.SemiBold,
@@ -239,10 +241,14 @@ internal fun SharedContactBubbleContent(
 @Composable
 internal fun ReactionPickerPill(
     defaultEmoji: String,
+    showReactions: Boolean = true,
+    showReply: Boolean = true,
+    showCopy: Boolean = true,
     onReact: (String) -> Unit,
     onReply: () -> Unit,
     onCopy: () -> Unit,
 ) {
+    if (!showReactions && !showReply && !showCopy) return
     val colors = BunchTheme.colors
     val emojis = remember(defaultEmoji) {
         (listOf(defaultEmoji, "👍", "❤️", "😂", "😮", "😢", "🙏")).distinct().take(6)
@@ -258,46 +264,59 @@ internal fun ReactionPickerPill(
             color = colors.surface,
             shape = CircleShape,
             shadowElevation = 6.dp,
+            modifier = Modifier.widthIn(max = 336.dp),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                emojis.forEach { e ->
-                    Box(
-                        modifier = Modifier
-                            .size(width = 32.dp, height = 38.dp)
-                            .clip(CircleShape)
-                            .clickable { onReact(e) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(text = e, fontSize = 16.sp)
+                if (showReactions) {
+                    emojis.forEach { e ->
+                        Box(
+                            modifier = Modifier
+                                .size(width = 36.dp, height = 44.dp)
+                                .clip(CircleShape)
+                                .clickable { onReact(e) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(text = e, fontSize = 17.sp)
+                        }
                     }
                 }
-                Text(text = "|", color = colors.soft.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = 3.dp))
-                Text(
-                    text = "Reply",
-                    color = colors.ink,
-                    fontFamily = HankenGrotesk,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onReply() }
-                        .padding(horizontal = 6.dp, vertical = 8.dp),
-                )
-                Text(text = "|", color = colors.soft.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = 3.dp))
-                Text(
-                    text = "Copy",
-                    color = colors.ink,
-                    fontFamily = HankenGrotesk,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onCopy() }
-                        .padding(horizontal = 6.dp, vertical = 8.dp),
-                )
+                if (showReply) {
+                    if (showReactions) {
+                        Text(text = "|", color = colors.soft.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = 3.dp))
+                    }
+                    Text(
+                        text = "Reply",
+                        color = colors.ink,
+                        fontFamily = HankenGrotesk,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onReply() }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                    )
+                }
+                if (showCopy) {
+                    if (showReactions || showReply) {
+                        Text(text = "|", color = colors.soft.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = 3.dp))
+                    }
+                    Text(
+                        text = "Copy",
+                        color = colors.ink,
+                        fontFamily = HankenGrotesk,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onCopy() }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                    )
+                }
             }
         }
     }

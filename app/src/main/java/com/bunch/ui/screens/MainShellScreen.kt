@@ -189,49 +189,59 @@ fun MainShellScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
-                                IconButton(
-                                    onClick = { vm.deleteSelectedRow() },
-                                    modifier = Modifier.testTag("sel_delete"),
-                                ) {
-                                    Icon(
-                                        imageVector = BunchIcons.Delete2Fill,
-                                        contentDescription = "Delete chat",
-                                        tint = LagoonChatDanger,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { vm.togglePinSelectedRow() },
-                                    modifier = Modifier.testTag("sel_pin"),
-                                ) {
-                                    Icon(
-                                        imageVector = if (row?.isPinned == true) BunchIcons.PinLine else BunchIcons.PinFill,
-                                        contentDescription = if (row?.isPinned == true) "Unpin chat" else "Pin chat",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { vm.toggleFavSelectedRow() },
-                                    modifier = Modifier.testTag("sel_fav"),
-                                ) {
-                                    Icon(
-                                        imageVector = if (row?.isFav == true) BunchIcons.HeartFill else BunchIcons.HeartLine,
-                                        contentDescription = if (row?.isFav == true) "Remove from favourites" else "Add to favourites",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { vm.openSelectedRowMore() },
-                                    modifier = Modifier.testTag("sel_more"),
-                                ) {
-                                    Icon(
-                                        imageVector = BunchIcons.More2Fill,
-                                        contentDescription = "More options",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp),
-                                    )
+                                if (row?.isSupport != true) {
+                                    IconButton(
+                                        onClick = { vm.deleteSelectedRow() },
+                                        modifier = Modifier.testTag("sel_delete"),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White.copy(alpha = 0.92f)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = BunchIcons.Delete2Fill,
+                                                contentDescription = "Delete chat",
+                                                tint = LagoonChatDanger,
+                                                modifier = Modifier.size(19.dp),
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { vm.togglePinSelectedRow() },
+                                        modifier = Modifier.testTag("sel_pin"),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (row?.isPinned == true) BunchIcons.PinLine else BunchIcons.PinFill,
+                                            contentDescription = if (row?.isPinned == true) "Unpin chat" else "Pin chat",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { vm.toggleFavSelectedRow() },
+                                        modifier = Modifier.testTag("sel_fav"),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (row?.isFav == true) BunchIcons.HeartFill else BunchIcons.HeartLine,
+                                            contentDescription = if (row?.isFav == true) "Remove from favourites" else "Add to favourites",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { vm.openSelectedRowMore() },
+                                        modifier = Modifier.testTag("sel_more"),
+                                    ) {
+                                        Icon(
+                                            imageVector = BunchIcons.More2Fill,
+                                            contentDescription = "More options",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -285,16 +295,16 @@ fun MainShellScreen(
                     }
                 }
 
-                // Search bar (hidden on Settings tab)
-                if (state.currentTab != MainTab.SETTINGS) {
+                // Search bar (hidden on Settings tab and while selecting a row)
+                if (state.currentTab != MainTab.SETTINGS && selectedRow == null) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(42.dp)
+                            .height(48.dp)
                             .clip(CircleShape)
                             .background(LightSearchBg)
-                            .padding(horizontal = 16.dp),
+                            .padding(start = 16.dp, end = if (state.searchQuery.isNotEmpty()) 4.dp else 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
@@ -407,7 +417,7 @@ fun MainShellScreen(
             Surface(
                 color = if (colors.isDark) colors.surface else Color.White,
                 shape = RoundedCornerShape(9.dp),
-                shadowElevation = 0.dp,
+                shadowElevation = 8.dp,
                 modifier = Modifier.width(220.dp),
             ) {
                 Column(modifier = Modifier.padding(6.dp)) {

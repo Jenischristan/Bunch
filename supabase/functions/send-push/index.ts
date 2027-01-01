@@ -27,6 +27,33 @@ type ServiceAccount = {
 }
 
 const encoder = new TextEncoder()
+const MAX_ATTEMPTS = 5
+let cachedToken: { value: string; expiresAtMs: number; clientEmail: string } | null = null
+
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  })
+}
+
+function timingSafeEqual(a: string, b: string): boolean {
+  const bytesA = encoder.encode(a)
+  const bytesB = encoder.encode(b)
+  if (bytesA.length !== bytesB.length) return false
+  let diff = 0
+  for (let i = 0; i < bytesA.length; i++) diff |= bytesA[i] ^ bytesB[i]
+  return diff === 0
+}
+
+function isAuthorized(req: Request, serviceKey: string): boolean {
+  const auth = req.headers.get("authorization") ?? req.headers.get("Authorization") ?? ""
+  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : ""
+  if (!token) return false
+  const dispatchSecret = Deno.env.get("PUSH_DISPATCH_SECRET") ?? ""
+  if (dispatchSecret && timingSafeEqual(token, dispatchSecret)) return true
+  return timingSafeEqual(token, serviceKey)
+}
 
 function base64Url(bytes: Uint8Array): string {
   let binary = ""
@@ -35,7 +62,15 @@ function base64Url(bytes: Uint8Array): string {
 }
 
 async function fcmAccessToken(sa: ServiceAccount): Promise<string> {
-  const now = Math.floor(Date.now() / 1000)
+  const nowMs = Date.now()
+  if (
+    cachedToken &&
+    cachedToken.clientEmail === sa.client_email &&
+    cachedToken.expiresAtMs - 60_000 > nowMs
+  ) {
+    return cachedToken.value
+  }
+  const now = Math.floor(nowMs / 1000)
   const header = base64Url(encoder.encode(JSON.stringify({ alg: "RS256", typ: "JWT" })))
   const claims = base64Url(encoder.encode(JSON.stringify({
     iss: sa.client_email,
@@ -75,7 +110,13 @@ async function fcmAccessToken(sa: ServiceAccount): Promise<string> {
     throw new Error(`OAuth token failed (${response.status}): ${await response.text()}`)
   }
   const json = await response.json()
-  return json.access_token
+  const expiresInSec = Number(json.expires_in) || 3600
+  cachedToken = {
+    value: json.access_token,
+    expiresAtMs: nowMs + expiresInSec * 1000,
+    clientEmail: sa.client_email,
+  }
+  return cachedToken.value
 }
 
 async function sendFcm(token: string, job: Job, accessToken: string, projectId: string) {
@@ -118,38 +159,28 @@ async function sendFcm(token: string, job: Job, accessToken: string, projectId: 
 }
 
 Deno.serve(async (req: Request) => {
+  if (req.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed" }, 405)
+  }
+
   const secret = Deno.env.get("FCM_SERVICE_ACCOUNT_JSON")
   const supabaseUrl = Deno.env.get("SUPABASE_URL")
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")
   if (!supabaseUrl || !serviceKey) {
-    return new Response(JSON.stringify({ error: "Supabase service credentials missing" }), {
-      status: 500,
-      headers: { "Content-Type": "application/json" },
-    })
+    return jsonResponse({ error: "Supabase service credentials missing" }, 500)
   }
+  if (!isAuthorized(req, serviceKey)) {
+    return jsonResponse({ error: "Unauthorized" }, 401)
+  }
+
   const headers = {
     apikey: serviceKey,
     Authorization: `Bearer ${serviceKey}`,
     "Content-Type": "application/json",
   }
-  const jobsUrl = `${supabaseUrl}/rest/v1/push_notification_jobs?status=eq.pending&order=created_at.asc&limit=100`
-  const jobsRes = await fetch(jobsUrl, { headers })
-  if (!jobsRes.ok) {
-    return new Response(JSON.stringify({ error: await jobsRes.text() }), {
-      status: 500,
-      headers: { "Content-Type": "application/json" },
-    })
-  }
-  const jobs = (await jobsRes.json()) as Job[]
-  if (jobs.length === 0) {
-    return new Response(JSON.stringify({ sent: 0, failed: 0 }), {
-      headers: { "Content-Type": "application/json" },
-    })
-  }
+
   if (!secret) {
-    return new Response(JSON.stringify({ skipped: "FCM_SERVICE_ACCOUNT_JSON not configured", pending: jobs.length }), {
-      headers: { "Content-Type": "application/json" },
-    })
+    return jsonResponse({ skipped: "FCM_SERVICE_ACCOUNT_JSON not configured" })
   }
 
   let sa: ServiceAccount
@@ -157,39 +188,85 @@ Deno.serve(async (req: Request) => {
     sa = JSON.parse(secret)
     if (!sa.project_id || !sa.client_email || !sa.private_key) throw new Error("Incomplete service account")
   } catch (e) {
-    return new Response(JSON.stringify({ error: `Invalid FCM_SERVICE_ACCOUNT_JSON: ${String(e)}` }), {
-      status: 500,
-      headers: { "Content-Type": "application/json" },
-    })
+    return jsonResponse({ error: `Invalid FCM_SERVICE_ACCOUNT_JSON: ${String(e)}` }, 500)
   }
 
-  const accessToken = await fcmAccessToken(sa)
+  // Atomically claim pending jobs via FOR UPDATE SKIP LOCKED so concurrent
+  // triggers never send duplicate pushes.
+  const claimRes = await fetch(`${supabaseUrl}/rest/v1/rpc/claim_push_jobs`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ p_limit: 100 }),
+  })
+  if (!claimRes.ok) {
+    return jsonResponse({ error: await claimRes.text() }, 500)
+  }
+  const jobs = (await claimRes.json()) as Job[]
+  if (jobs.length === 0) {
+    return jsonResponse({ sent: 0, failed: 0 })
+  }
+
+  let accessToken: string
+  try {
+    accessToken = await fcmAccessToken(sa)
+  } catch (e) {
+    const errText = String(e).slice(0, 400)
+    await Promise.all(jobs.map((job) =>
+      fetch(`${supabaseUrl}/rest/v1/push_notification_jobs?id=eq.${job.id}`, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({
+          status: job.attempts + 1 >= MAX_ATTEMPTS ? "failed" : "pending",
+          locked_at: null,
+          attempts: job.attempts + 1,
+          last_error: errText,
+        }),
+      }).catch(() => {})
+    ))
+    return jsonResponse({ error: errText }, 502)
+  }
+
   let sent = 0
   let failed = 0
   for (const job of jobs) {
     try {
       await sendFcm(job.fcm_token, job, accessToken, sa.project_id)
       sent++
-      await fetch(`${supabaseUrl}/rest/v1/push_notification_jobs?id=eq.${job.id}`, {
+      const okPatch = await fetch(`${supabaseUrl}/rest/v1/push_notification_jobs?id=eq.${job.id}`, {
         method: "PATCH",
         headers,
-        body: JSON.stringify({ status: "sent", sent_at: new Date().toISOString(), last_error: null }),
+        body: JSON.stringify({
+          status: "sent",
+          locked_at: null,
+          sent_at: new Date().toISOString(),
+          last_error: null,
+        }),
       })
+      if (!okPatch.ok) {
+        console.error(`Failed to mark push job ${job.id} sent: ${okPatch.status}`)
+      }
     } catch (e) {
       failed++
       const message = String(e).slice(0, 400)
       const isInvalidToken = message.includes("UNREGISTERED") ||
         message.includes("Requested entity was not found") ||
-        message.includes("Invalid registration token")
-      await fetch(`${supabaseUrl}/rest/v1/push_notification_jobs?id=eq.${job.id}`, {
+        message.includes("Invalid registration token") ||
+        message.includes("INVALID_ARGUMENT")
+      const nextAttempts = job.attempts + 1
+      const terminal = isInvalidToken || nextAttempts >= MAX_ATTEMPTS
+      const failPatch = await fetch(`${supabaseUrl}/rest/v1/push_notification_jobs?id=eq.${job.id}`, {
         method: "PATCH",
         headers,
         body: JSON.stringify({
-          status: isInvalidToken ? "failed" : "pending",
-          attempts: job.attempts + 1,
+          status: terminal ? "failed" : "pending",
+          locked_at: null,
+          attempts: nextAttempts,
           last_error: message,
         }),
       })
+      if (!failPatch.ok) {
+        console.error(`Failed to update failed push job ${job.id}: ${failPatch.status}`)
+      }
       if (isInvalidToken) {
         // Clear dead tokens so they don't block future pushes for this device.
         await fetch(
@@ -199,7 +276,5 @@ Deno.serve(async (req: Request) => {
       }
     }
   }
-  return new Response(JSON.stringify({ sent, failed }), {
-    headers: { "Content-Type": "application/json" },
-  })
+  return jsonResponse({ sent, failed })
 })

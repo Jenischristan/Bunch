@@ -96,10 +96,12 @@ internal fun SettingsInfoSection(
                 Spacer(modifier = Modifier.height(12.dp))
                 Box(
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
                         .clip(CircleShape)
                         .background(colors.fill)
                         .clickable { animIndex = (animIndex + 1) % anims.size }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = "${currentAnim.label} · tap to switch",
@@ -136,17 +138,22 @@ internal fun SettingsInfoSection(
                     fontSize = 17.sp,
                     modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
                 )
-                Text(
-                    text = "Terms and Conditions",
-                    color = colors.hot,
-                    fontFamily = HankenGrotesk,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.5.sp,
-                    textDecoration = TextDecoration.Underline,
+                Box(
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
                         .clickable { vm.openSettingsScreen("terms") }
-                        .padding(vertical = 6.dp),
-                )
+                        .padding(end = 12.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = "Terms and Conditions",
+                        color = colors.hot,
+                        fontFamily = HankenGrotesk,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.5.sp,
+                        textDecoration = TextDecoration.Underline,
+                    )
+                }
                 AboutBlock("Credits", "Icons: MingCute (Apache License 2.0).")
             }
         }

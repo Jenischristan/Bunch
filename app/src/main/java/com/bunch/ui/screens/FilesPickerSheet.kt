@@ -223,6 +223,7 @@ internal fun FileSourceButton(
             fontWeight = FontWeight.Bold,
             fontSize = 14.2.sp,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = subtitle,
@@ -230,6 +231,7 @@ internal fun FileSourceButton(
             fontFamily = HankenGrotesk,
             fontSize = 12.sp,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

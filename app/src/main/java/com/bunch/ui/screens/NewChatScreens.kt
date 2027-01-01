@@ -165,31 +165,41 @@ fun NewChatOverlayScreen(
                                 )
                             }
                             if (state.newChatPickMode) {
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { vm.proceedToGroupName() }
+                                        .padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "Next",
+                                        color = Color.White,
+                                        fontFamily = HankenGrotesk,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.5.sp,
+                                    )
+                                }
+                            }
+                        }
+                        is NewChatRoute.AddMembers -> {
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { vm.commitAddMembers(route.chatId) }
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 Text(
-                                    text = "Next",
+                                    text = "Add",
                                     color = Color.White,
                                     fontFamily = HankenGrotesk,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.5.sp,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { vm.proceedToGroupName() }
-                                        .padding(horizontal = 10.dp, vertical = 10.dp),
                                 )
                             }
-                        }
-                        is NewChatRoute.AddMembers -> {
-                            Text(
-                                text = "Add",
-                                color = Color.White,
-                                fontFamily = HankenGrotesk,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.5.sp,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { vm.commitAddMembers(route.chatId) }
-                                    .padding(horizontal = 10.dp, vertical = 10.dp),
-                            )
                         }
                         else -> Spacer(modifier = Modifier.size(48.dp))
                     }

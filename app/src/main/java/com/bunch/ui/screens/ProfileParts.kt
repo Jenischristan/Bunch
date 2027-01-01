@@ -39,15 +39,16 @@ internal fun ProfileQuickAction(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = BunchTheme.colors
     Column(
-        modifier = Modifier
+        modifier = modifier
             .widthIn(min = 66.dp)
             .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -61,7 +62,9 @@ internal fun ProfileQuickAction(
             text = label,
             color = colors.hot,
             fontFamily = HankenGrotesk,
-            fontSize = 13.5.sp,
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

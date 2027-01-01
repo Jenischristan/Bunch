@@ -147,14 +147,22 @@ internal object RemoteWorkspaceMapper {
             val last = history.lastOrNull()
             val lastMsg = visibleMessages.lastOrNull()
             val lastMs = lastMsg?.let { parseTimestamp(it.created_at) }
+            val previewBody = when {
+                lastMsg == null -> ""
+                lastMsg.body.isNotBlank() -> lastMsg.body
+                last?.file != null -> last.file.fileName.ifBlank { "Attachment" }
+                last?.poll != null -> "Poll: ${last.poll.question}"
+                last?.sharedContact != null -> "Contact: ${last.sharedContact.name}"
+                else -> ""
+            }
             val lastText = when {
                 lastMsg == null -> ""
-                lastMsg.sender_id == meId -> lastMsg.body
+                lastMsg.sender_id == meId -> previewBody
                 chat.kind == "group" -> {
                     val s = userIdToName[lastMsg.sender_id].orEmpty()
-                    if (s.isNotBlank() && lastMsg.body.isNotBlank()) "$s: ${lastMsg.body}" else lastMsg.body
+                    if (s.isNotBlank() && previewBody.isNotBlank()) "$s: $previewBody" else previewBody
                 }
-                else -> lastMsg.body
+                else -> previewBody
             }
             val unread = visibleMessages.count { m ->
                 m.kind != "system" && m.sender_id != meId &&

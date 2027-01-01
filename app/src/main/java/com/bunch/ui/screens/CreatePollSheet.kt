@@ -70,8 +70,7 @@ fun CreatePollSheet(
                 .fillMaxWidth()
                 .heightIn(max = 520.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .imePadding(),
+                .padding(horizontal = 16.dp),
         ) {
             Text(
                 text = "Question",
@@ -84,7 +83,12 @@ fun CreatePollSheet(
             PollInputBox(
                 value = question,
                 placeholder = "Ask a question...",
-                onValueChange = { if (it.length <= 160) question = it },
+                onValueChange = {
+                    if (it.length <= 160) {
+                        question = it
+                        errorMsg = ""
+                    }
+                },
                 testTag = "poll_question_input",
             )
 
@@ -109,7 +113,12 @@ fun CreatePollSheet(
                         PollInputBox(
                             value = value,
                             placeholder = "Option ${idx + 1}",
-                            onValueChange = { if (it.length <= 80) options[idx] = it },
+                            onValueChange = {
+                                if (it.length <= 80) {
+                                    options[idx] = it
+                                    errorMsg = ""
+                                }
+                            },
                             testTag = "poll_option_$idx",
                         )
                     }

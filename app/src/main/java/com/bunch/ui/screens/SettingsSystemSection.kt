@@ -74,9 +74,9 @@ internal fun SettingsSystemSection(
         "net" -> {
             val rx = state.networkRxBytes
             val tx = state.networkTxBytes
-            SettingsRow("Received", BunchFormatting.fileSizeLabel(rx)) {}
-            SettingsRow("Sent", BunchFormatting.fileSizeLabel(tx)) {}
-            SettingsRow("Total", BunchFormatting.fileSizeLabel(rx + tx)) {}
+            SettingsRow("Received", BunchFormatting.fileSizeLabel(rx), onClick = null)
+            SettingsRow("Sent", BunchFormatting.fileSizeLabel(tx), onClick = null)
+            SettingsRow("Total", BunchFormatting.fileSizeLabel(rx + tx), onClick = null)
             Text(
                 text = "Actual data used by Bunch on this device (Wi-Fi and mobile) since the device was last booted.",
                 color = colors.soft,

@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.bunch.ui.components.DownloadActionBadge
+import com.bunch.ui.components.DownloadBadgeState
 import com.bunch.ui.theme.HankenGrotesk
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -48,6 +50,9 @@ fun ImageLightboxOverlay(
     title: String,
     onOpenExternal: () -> Unit,
     onDismiss: () -> Unit,
+    downloadProgress: Float? = null,
+    isDownloaded: Boolean = false,
+    onDownload: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var scale by remember { mutableFloatStateOf(1f) }
@@ -76,7 +81,16 @@ fun ImageLightboxOverlay(
                     detectTransformGestures { _, pan, zoom, _ ->
                         val nextScale = (scale * zoom).coerceIn(1f, 4f)
                         scale = nextScale
-                        offset = if (nextScale > 1f) offset + pan else Offset.Zero
+                        if (nextScale > 1f) {
+                            val maxX = (size.width * (nextScale - 1f)) / 2f
+                            val maxY = (size.height * (nextScale - 1f)) / 2f
+                            offset = Offset(
+                                x = (offset.x + pan.x).coerceIn(-maxX, maxX),
+                                y = (offset.y + pan.y).coerceIn(-maxY, maxY),
+                            )
+                        } else {
+                            offset = Offset.Zero
+                        }
                     }
                 }
                 .graphicsLayer {
@@ -113,6 +127,20 @@ fun ImageLightboxOverlay(
                     .weight(1f)
                     .padding(horizontal = 8.dp),
             )
+            if (onDownload != null) {
+                val dlState = when {
+                    downloadProgress != null -> DownloadBadgeState.DOWNLOADING
+                    isDownloaded -> DownloadBadgeState.DONE
+                    else -> DownloadBadgeState.IDLE
+                }
+                DownloadActionBadge(
+                    state = dlState,
+                    progress = downloadProgress ?: 0f,
+                    onClick = onDownload,
+                    containerColor = Color.White.copy(alpha = 0.16f),
+                    contentColor = Color.White,
+                )
+            }
             IconButton(onClick = onOpenExternal) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.OpenInNew,

@@ -1,5 +1,6 @@
 package com.bunch.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -79,6 +80,7 @@ fun BunchBottomSheetOverlay(
     }
 
     if (visibleDialog != null) {
+        BackHandler(enabled = true) { onDismiss() }
         Box(modifier = Modifier.fillMaxSize()) {
             AnimatedVisibility(
                 visible = isShown,
@@ -116,6 +118,7 @@ fun BunchBottomSheetOverlay(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 640.dp)
+                        .imePadding()
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -125,10 +128,9 @@ fun BunchBottomSheetOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .imePadding()
-                            .padding(horizontal = 8.dp, vertical = 14.dp)
                             .heightIn(max = 520.dp)
-                            .verticalScroll(rememberScrollState()),
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 8.dp, vertical = 14.dp),
                     ) {
                         when (active) {
                             is DialogState.ActionSheet -> {
@@ -170,6 +172,7 @@ fun BunchBottomSheetOverlay(
                                     }
                                 }
                                 var submitting by remember(active) { mutableStateOf(false) }
+                                var inlineError by remember(active) { mutableStateOf<String?>(null) }
                                 val formScope = rememberCoroutineScope()
                                 Text(
                                     text = active.title,
@@ -185,6 +188,7 @@ fun BunchBottomSheetOverlay(
                                         onValueChange = {
                                             if (spec.isMultiline || it.length <= spec.maxLength) {
                                                 values[idx] = it
+                                                inlineError = null
                                             }
                                         },
                                         placeholder = {
@@ -221,6 +225,16 @@ fun BunchBottomSheetOverlay(
                                             .testTag("sheet_field_${spec.key}"),
                                     )
                                 }
+                                if (inlineError != null) {
+                                    Text(
+                                        text = inlineError.orEmpty(),
+                                        color = colors.danger,
+                                        fontFamily = HankenGrotesk,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Box(
                                     modifier = Modifier
@@ -229,12 +243,14 @@ fun BunchBottomSheetOverlay(
                                         .clip(RoundedCornerShape(6.dp))
                                         .clickable(enabled = !submitting) {
                                             submitting = true
+                                            inlineError = null
                                             formScope.launch {
                                                 try {
                                                     val err = active.onSubmit(values.toList())
                                                     if (err == null) {
                                                         onDismiss()
                                                     } else {
+                                                        inlineError = err
                                                         onErrorToast(err)
                                                     }
                                                 } finally {

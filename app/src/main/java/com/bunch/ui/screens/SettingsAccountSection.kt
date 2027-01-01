@@ -49,7 +49,7 @@ internal fun SettingsAccountSection(
                         tint = colors.soft,
                         modifier = Modifier.size(28.dp),
                     )
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = dev.name,
                             color = colors.ink,

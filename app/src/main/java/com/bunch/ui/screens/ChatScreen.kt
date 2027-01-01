@@ -37,6 +37,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -50,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -108,10 +111,52 @@ fun ChatScreen(
     val history = chat.history.orEmpty()
     val listState = rememberLazyListState()
     var composerText by remember(chat.id) { mutableStateOf("") }
-    var highlightedMsgIdx by remember { mutableStateOf<Int?>(null) }
-    var attachMenuOpen by remember { mutableStateOf(false) }
-    var activeAttachSheet by remember { mutableStateOf<ChatAttachSheet?>(null) }
-    var previewImage by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var highlightedMsgId by remember(chat.id) { mutableStateOf<String?>(null) }
+    var attachMenuOpen by remember(chat.id) { mutableStateOf(false) }
+    var activeAttachSheet by remember(chat.id) { mutableStateOf<ChatAttachSheet?>(null) }
+    var previewImage by remember(chat.id) { mutableStateOf<Pair<String, String>?>(null) }
+    var previewImageMsgId by remember(chat.id) { mutableStateOf<String?>(null) }
+    val downloadProgressById = remember(chat.id) { mutableStateMapOf<String, Float>() }
+    val downloadedIds = remember(chat.id) { mutableStateMapOf<String, Boolean>() }
+
+    fun startAttachmentDownload(msgId: String, fileName: String, uriStr: String?, openWhenDone: Boolean) {
+        if (downloadProgressById.containsKey(msgId)) return
+        if (downloadedIds[msgId] == true) {
+            if (uriStr.isNullOrBlank()) {
+                vm.showToast("Saved ${fileName.ifBlank { "file" }} (preview mode)")
+            } else {
+                try {
+                    val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(viewIntent)
+                } catch (_: Exception) {
+                    vm.showToast("No app found to open this file")
+                }
+            }
+            return
+        }
+        scope.launch {
+            val steps = 20
+            for (step in 0..steps) {
+                downloadProgressById[msgId] = step / steps.toFloat()
+                delay(65L)
+            }
+            downloadProgressById.remove(msgId)
+            downloadedIds[msgId] = true
+            vm.showToast("Saved ${fileName.ifBlank { "file" }}")
+            if (openWhenDone && !uriStr.isNullOrBlank()) {
+                try {
+                    val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(viewIntent)
+                } catch (_: Exception) {
+                    vm.showToast("No app found to open this file")
+                }
+            }
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -137,20 +182,36 @@ fun ChatScreen(
     var anchorId by remember(chat.id) { mutableStateOf<String?>(null) }
     var lastHistorySize by remember(chat.id) { mutableIntStateOf(0) }
     var initialScrollDone by remember(chat.id) { mutableStateOf(false) }
+    var lastPaginatedSize by remember(chat.id) { mutableIntStateOf(-1) }
+    val pinnedIndex = remember(history) { history.indexOfFirst { it.pinned } }
+    val endColor = if (colors.isDark) colors.bg else colors.fill
+    val q = state.chatSearchQuery.trim()
+    val visibleEntries = remember(history, q) {
+        history.mapIndexed { idx, m -> idx to m }
+            .filter { (_, m) -> q.isEmpty() || m.text.contains(q, ignoreCase = true) }
+    }
+    val selectedMessageId = state.selectedMessageId
 
-    // Scroll to bottom when opening chat or sending a new message; keep the
-    // viewport anchored to the same bubble when older history is prepended.
-    LaunchedEffect(chat.id, history.size, state.chatSearchQuery) {
+    // Scroll to bottom when opening chat, sending a new message, or receiving
+    // a new message while already near the bottom; keep the viewport anchored
+    // when older history is prepended and never yank while searching.
+    LaunchedEffect(chat.id, history.size, state.lastSentMessageId) {
         val prevSize = lastHistorySize
         lastHistorySize = history.size
         val anchor = anchorId
         if (anchor != null && history.size > prevSize) {
-            val idx = history.indexOfFirst { it.id == anchor }
+            val idx = visibleEntries.indexOfFirst { it.second.id == anchor }
             if (idx >= 0) listState.scrollToItem(idx)
             anchorId = null
-        } else if (history.isNotEmpty() && state.selectedMessageIndex == null && anchor == null) {
-            listState.scrollToItem(history.lastIndex)
-            initialScrollDone = true
+        } else if (q.isEmpty() && visibleEntries.isNotEmpty() && selectedMessageId == null && anchor == null) {
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val isNearBottom = !initialScrollDone ||
+                lastVisible >= (prevSize - 3).coerceAtLeast(0) ||
+                history.lastOrNull()?.id == state.lastSentMessageId
+            if (isNearBottom) {
+                listState.scrollToItem(visibleEntries.lastIndex)
+                initialScrollDone = true
+            }
         }
     }
     LaunchedEffect(chat.loadingOlderHistory) {
@@ -164,25 +225,18 @@ fun ChatScreen(
             previewImage != null -> previewImage = null
             activeAttachSheet != null -> activeAttachSheet = null
             attachMenuOpen -> attachMenuOpen = false
-            state.selectedMessageIndex != null -> vm.selectMessage(null)
+            selectedMessageId != null -> vm.selectMessageById(null)
             state.chatSearchOpen -> vm.toggleChatSearch()
             else -> vm.closeChat()
         }
     }
 
-    val pinnedIndex = remember(history) { history.indexOfFirst { it.pinned } }
-    val endColor = if (colors.isDark) colors.bg else colors.fill
-    val q = state.chatSearchQuery.trim()
-    val visibleEntries = remember(history, q) {
-        history.mapIndexed { idx, m -> idx to m }
-            .filter { (_, m) -> q.isEmpty() || m.text.contains(q, ignoreCase = true) }
-    }
-
     val firstVisibleIndex by remember { derivedStateOf { listState.firstVisibleItemIndex } }
     LaunchedEffect(firstVisibleIndex, chat.hasMoreHistory, chat.loadingOlderHistory, q, chat.id, initialScrollDone) {
         if (initialScrollDone && q.isEmpty() && chat.hasMoreHistory && !chat.loadingOlderHistory &&
-            firstVisibleIndex <= 3 && visibleEntries.isNotEmpty()
+            firstVisibleIndex <= 3 && visibleEntries.isNotEmpty() && lastPaginatedSize != history.size
         ) {
+            lastPaginatedSize = history.size
             anchorId = visibleEntries.getOrNull(listState.firstVisibleItemIndex)?.second?.id
             vm.loadOlderMessages(chat.id)
         }
@@ -206,7 +260,7 @@ fun ChatScreen(
                 indication = null,
             ) {
                 keyboardController?.hide()
-                if (state.selectedMessageIndex != null) vm.selectMessage(null)
+                if (state.selectedMessageId != null) vm.selectMessageById(null)
             },
     ) {
         // Exact Lagoon gradient top zone matching CSS .chat
@@ -266,13 +320,20 @@ fun ChatScreen(
                             .padding(horizontal = 12.dp)
                             .heightIn(min = 48.dp)
                             .clickable {
-                                if (state.chatSearchOpen) vm.toggleChatSearch()
-                                vm.selectMessage(null)
+                                val wasSearching = state.chatSearchOpen
+                                if (wasSearching) vm.toggleChatSearch()
+                                vm.selectMessageById(null)
                                 scope.launch {
-                                    listState.animateScrollToItem(pinnedIndex)
-                                    highlightedMsgIdx = pinnedIndex
+                                    if (wasSearching) delay(60)
+                                    val targetIdx = if (wasSearching) {
+                                        pinnedIndex
+                                    } else {
+                                        visibleEntries.indexOfFirst { it.second.id == pinnedMsg.id }.takeIf { it >= 0 } ?: pinnedIndex
+                                    }
+                                    if (targetIdx >= 0) listState.animateScrollToItem(targetIdx)
+                                    highlightedMsgId = pinnedMsg.id
                                     delay(1200)
-                                    highlightedMsgIdx = null
+                                    if (highlightedMsgId == pinnedMsg.id) highlightedMsgId = null
                                 }
                             }
                             .testTag("pinbar"),
@@ -289,12 +350,20 @@ fun ChatScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = pinnedMsg.text,
+                                text = pinnedMsg.text.ifBlank {
+                                    when {
+                                        pinnedMsg.poll != null -> "Poll: ${pinnedMsg.poll.question}"
+                                        pinnedMsg.sharedContact != null -> "Contact: ${pinnedMsg.sharedContact.name}"
+                                        pinnedMsg.file != null -> pinnedMsg.file.fileName.ifBlank { "Attachment" }
+                                        else -> "Pinned message"
+                                    }
+                                },
                                 color = colors.ink,
                                 fontFamily = HankenGrotesk,
                                 fontSize = 15.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }
@@ -325,6 +394,7 @@ fun ChatScreen(
                         title = if (q.isNotEmpty()) "No matches" else "No messages yet",
                         subtitle = if (q.isNotEmpty()) "Try another word." else "Say hello to start the chat.",
                         catAnim = if (q.isNotEmpty()) BunchCatAnim.ROLLING else BunchCatAnim.SLEEPING,
+                        modifier = Modifier.align(Alignment.Center),
                     )
                 } else {
                     LazyColumn(
@@ -346,10 +416,12 @@ fun ChatScreen(
                                 message = msg,
                                 dateHeader = showDate,
                                 isSelectedProvider = {
-                                    state.selectedMessageIndex == originalIdx || highlightedMsgIdx == originalIdx
+                                    state.selectedMessageId == msg.id || highlightedMsgId == msg.id
                                 },
-                                showPickerProvider = { state.selectedMessageIndex == originalIdx },
-                                isFirstVisible = listPos == 0,
+                                showPickerProvider = {
+                                    state.selectedMessageId == msg.id && !msg.isDeleted && !msg.isSystem
+                                },
+                                isFirstVisible = listPos == 0 || listPos <= listState.firstVisibleItemIndex + 1,
                                 animateEntrance = msg.id == state.lastSentMessageId,
                                 searchQuery = q,
                                 fontScale = state.settings.fontScale,
@@ -362,24 +434,32 @@ fun ChatScreen(
                                 haptics = haptics,
                                 onSelect = { vm.selectMessageById(msg.id) },
                                 onTapBubble = {
-                                    if (state.selectedMessageIndex != null) vm.selectMessage(null)
+                                    if (state.selectedMessageId != null) vm.selectMessageById(null)
                                 },
                                 onDoubleTapBubble = {
-                                    vm.reactToMessage(originalIdx, state.settings.defaultEmoji)
+                                    if (!chat.isSupport && !msg.isSecurityAlert) {
+                                        vm.reactToMessage(originalIdx, state.settings.defaultEmoji)
+                                    }
                                 },
                                 onReact = { emoji -> vm.reactToMessage(originalIdx, emoji) },
                                 onReply = { vm.startReply(originalIdx) },
                                 onCopy = {
                                     vm.copyToClipboard(msg.text, "Copied")
-                                    vm.selectMessage(null)
+                                    vm.selectMessageById(null)
                                 },
                                 onFileClick = {
                                     val file = msg.file
                                     val uriStr = file?.uriString
                                     if (uriStr.isNullOrBlank()) {
-                                        vm.showToast("File isn’t available")
+                                        startAttachmentDownload(
+                                            msgId = msg.id,
+                                            fileName = file?.fileName.orEmpty().ifBlank { msg.text },
+                                            uriStr = null,
+                                            openWhenDone = false,
+                                        )
                                     } else if (file.isImage) {
                                         previewImage = uriStr to msg.text
+                                        previewImageMsgId = msg.id
                                     } else {
                                         try {
                                             val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply {
@@ -394,8 +474,21 @@ fun ChatScreen(
                                         }
                                     }
                                 },
+                                downloadProgress = downloadProgressById[msg.id],
+                                isDownloaded = downloadedIds[msg.id] == true,
+                                onDownloadClick = {
+                                    val file = msg.file
+                                    startAttachmentDownload(
+                                        msgId = msg.id,
+                                        fileName = file?.fileName.orEmpty().ifBlank { msg.text },
+                                        uriStr = file?.uriString,
+                                        openWhenDone = false,
+                                    )
+                                },
                                 onVotePoll = { optionId -> vm.votePoll(originalIdx, optionId) },
                                 onOpenSharedContact = { name -> vm.startChatWithPerson(name) },
+                                onPendingStatusClick = { vm.openPendingMessageSheet(chat.id, msg.id) },
+                                onEntranceDone = { vm.clearLastSentMessageId(msg.id) },
                             )
                         }
                     }
@@ -485,10 +578,12 @@ fun ChatScreen(
                             .padding(start = 18.dp),
                         verticalAlignment = Alignment.Bottom,
                     ) {
+                        val composerScroll = rememberScrollState()
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 46.dp, max = 140.dp)
+                                .verticalScroll(composerScroll)
                                 .padding(vertical = 12.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
@@ -530,7 +625,7 @@ fun ChatScreen(
                         }
                         IconButton(
                             onClick = {
-                                if (state.selectedMessageIndex != null) vm.selectMessage(null)
+                                if (state.selectedMessageId != null) vm.selectMessageById(null)
                                 keyboardController?.hide()
                                 attachMenuOpen = !attachMenuOpen
                             },
@@ -663,9 +758,20 @@ fun ChatScreen(
 
         // Fullscreen zoomable image preview
         previewImage?.let { (uriStr, title) ->
+            val msgId = previewImageMsgId ?: uriStr
             ImageLightboxOverlay(
                 uriString = uriStr,
                 title = title,
+                downloadProgress = downloadProgressById[msgId],
+                isDownloaded = downloadedIds[msgId] == true,
+                onDownload = {
+                    startAttachmentDownload(
+                        msgId = msgId,
+                        fileName = title.ifBlank { "image" },
+                        uriStr = uriStr,
+                        openWhenDone = false,
+                    )
+                },
                 onOpenExternal = {
                     try {
                         val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply {
@@ -677,7 +783,10 @@ fun ChatScreen(
                         vm.showToast("No app found to open this image")
                     }
                 },
-                onDismiss = { previewImage = null },
+                onDismiss = {
+                    previewImage = null
+                    previewImageMsgId = null
+                },
             )
         }
     }

@@ -184,7 +184,8 @@ fun InAppImagePickerSheet(
                                 val chosen = knownImages.filter { it.uriString in selectedUris }
                                 onSendSelected(chosen)
                                 onDismiss()
-                            },
+                            }
+                            .testTag("send_selected_photos_btn"),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
