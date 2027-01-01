@@ -223,4 +223,96 @@ class RemoteWorkspaceMapperTest {
         assertEquals(listOf(publicAvatar), direct.avatar)
         assertTrue(direct.isOnline)
     }
+
+    @Test
+    fun `blocker keeps profile details but receives no blocked account messages reactions or presence`() {
+        val directId = UUID.randomUUID().toString()
+        val incomingId = UUID.randomUUID().toString()
+        val outgoingId = UUID.randomUUID().toString()
+        val avatar = "https://example.com/blocked-avatar.png"
+        val ws = RemoteWorkspaceMapper.map(
+            meId = me,
+            profiles = listOf(
+                ProfileDto(me, full_name = "Ada Lovelace"),
+                ProfileDto(
+                    other,
+                    phone = "+1 555 0100",
+                    full_name = "Grace Hopper",
+                    username = "grace_h",
+                    bio = "Compiler pioneer",
+                    avatar_url = avatar,
+                ),
+            ),
+            chats = listOf(ChatDto(directId, "direct", direct_key = "$me:$other")),
+            members = listOf(ChatMemberDto(directId, me), ChatMemberDto(directId, other)),
+            messages = listOf(
+                MessageDto(incomingId, directId, other, "Blocked incoming", created_at = minuteAgo),
+                MessageDto(outgoingId, directId, me, "My outgoing", created_at = now.toString()),
+            ),
+            reactions = listOf(ReactionDto(outgoingId, other, "👍")),
+            contacts = emptyList(),
+            settingsRow = null,
+            devices = emptyList(),
+            blocks = listOf(BlockDto(me, "Grace Hopper", profile_id = other)),
+            presence = listOf(PresenceDto(other, true, now.toString())),
+        )
+
+        val direct = ws.chats.single()
+        assertEquals(setOf(other), ws.blockedUserIds)
+        assertEquals("Grace Hopper", direct.name)
+        assertEquals(listOf(avatar), direct.avatar)
+        assertEquals("+1 555 0100", ws.personInfo["Grace Hopper"]?.phone)
+        assertEquals("Compiler pioneer", ws.personInfo["Grace Hopper"]?.bio)
+        assertEquals(listOf("My outgoing"), direct.history?.map { it.text })
+        assertTrue(direct.history?.single()?.reactions.isNullOrEmpty())
+        assertFalse(direct.isOnline)
+        assertNull(direct.lastSeen)
+    }
+
+    @Test
+    fun `blocked viewer sees masked blocker identity despite saved contact details and presence`() {
+        val directId = UUID.randomUUID().toString()
+        val contactId = UUID.randomUUID().toString()
+        val ws = RemoteWorkspaceMapper.map(
+            meId = me,
+            profiles = listOf(
+                ProfileDto(me, full_name = "Blocked viewer"),
+                ProfileDto(
+                    other,
+                    phone = "+1 555 0199",
+                    first_name = "Ada",
+                    last_name = "Lovelace",
+                    full_name = "Bunch User",
+                    username = "",
+                    bio = "Private biography",
+                    avatar_url = "https://example.com/private-avatar.png",
+                    blocked_by = true,
+                ),
+            ),
+            chats = listOf(ChatDto(directId, "direct", direct_key = "$me:$other")),
+            members = listOf(ChatMemberDto(directId, me), ChatMemberDto(directId, other)),
+            messages = emptyList(),
+            reactions = emptyList(),
+            contacts = listOf(
+                ContactDto(contactId, me, other, "Ada Saved", "ada_saved", "+1 555 0199"),
+            ),
+            settingsRow = null,
+            devices = emptyList(),
+            blocks = emptyList(),
+            presence = listOf(PresenceDto(other, true, now.toString())),
+        )
+
+        val direct = ws.chats.single()
+        assertEquals("Bunch User", ws.userIdToName[other])
+        assertEquals("Bunch User", direct.name)
+        assertNull(direct.originalName)
+        assertTrue(direct.avatar.isEmpty())
+        assertFalse(direct.isOnline)
+        assertNull(direct.lastSeen)
+        assertFalse("Ada Saved" in ws.extraContacts)
+        assertFalse(ws.usernames.containsKey("Bunch User"))
+        assertFalse(ws.picsMap.containsKey("Bunch User"))
+        assertFalse(ws.personInfo.containsKey("Ada Saved"))
+        assertFalse(ws.personInfo.containsKey("Bunch User"))
+    }
 }

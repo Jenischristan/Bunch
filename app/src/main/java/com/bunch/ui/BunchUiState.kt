@@ -82,6 +82,8 @@ data class BunchUiState(
     val baseContacts: List<String> = emptyList(),
     val extraContacts: List<String> = emptyList(),
     val blockedNames: Set<String> = emptySet(),
+    /** Profile ids this account blocked; their messages and notifications are dropped. */
+    val blockedUserIds: Set<String> = emptySet(),
     val devices: List<DeviceEntry> = emptyList(),
     val settings: AppSettings = AppSettings(),
     val recentFiles: List<RecentFileEntry> = emptyList(),

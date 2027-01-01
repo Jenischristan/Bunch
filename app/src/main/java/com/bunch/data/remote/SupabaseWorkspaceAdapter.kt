@@ -50,6 +50,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.util.UUID
 import java.time.Instant
+import java.net.URI
 import kotlin.time.Duration.Companion.seconds
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -274,11 +275,13 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
             buildJsonObject { put("p_username", username.trim().lowercase()) },
         ).decodeAs<Boolean>()
 
-    suspend fun lookupProfile(query: String): ProfileLookupDto? =
-        client.postgrest.rpc(
+    suspend fun lookupProfile(query: String): ProfileLookupDto? {
+        val profile = client.postgrest.rpc(
             "lookup_profile",
             buildJsonObject { put("p_query", query) },
-        ).decodeSingleOrNull<ProfileLookupDto>()
+        ).decodeSingleOrNull<ProfileLookupDto>() ?: return null
+        return profile.copy(avatar_url = signAvatarUrl(profile.avatar_url))
+    }
 
     suspend fun redeemRecoveryCode(phoneDisplay: String, code: String, newPassword: String): String =
         client.postgrest.rpc(
@@ -386,7 +389,7 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
 
         return RemoteWorkspaceMapper.map(
             meId = meId,
-            profiles = rows.profiles,
+            profiles = hydrateProfileAvatars(rows.profiles),
             chats = rows.chats,
             members = rows.members,
             messages = hydrateAttachmentUrls(rows.messages),
@@ -497,6 +500,60 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
             val url = p?.let { urlByPath[it] }
             if (url != null) m.copy(file = RemoteJson.withSignedUrl(m.file, url)) else m
         }
+    }
+
+    /** Sign permitted avatar objects; private storage RLS is the authority for access. */
+    private suspend fun hydrateProfileAvatars(profiles: List<ProfileDto>): List<ProfileDto> {
+        val paths = profiles.mapNotNull { avatarStoragePath(it.avatar_url) }.distinct()
+        val signedByPath = if (paths.isNotEmpty()) {
+            buildMap {
+                paths.chunked(50).forEach { chunk ->
+                    try {
+                        client.storage[AVATAR_BUCKET]
+                            .createSignedUrls((10 * 60).seconds, chunk)
+                            .forEach { put(it.path, it.signedURL) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("SupabaseWorkspace", "Failed to sign avatar URLs chunk", e)
+                    }
+                }
+            }
+        } else emptyMap()
+
+        return profiles.map { profile ->
+            val path = avatarStoragePath(profile.avatar_url)
+            if (path != null) profile.copy(avatar_url = signedByPath[path]) else profile
+        }
+    }
+
+    private suspend fun signAvatarUrl(rawUrl: String?): String? {
+        val path = avatarStoragePath(rawUrl) ?: return rawUrl
+        return try {
+            client.storage[AVATAR_BUCKET]
+                .createSignedUrls((10 * 60).seconds, listOf(path))
+                .firstOrNull()?.signedURL
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("SupabaseWorkspace", "Failed to sign avatar URL", e)
+            null
+        }
+    }
+
+    /** Extract the object path from either the old public URL or a stored path. */
+    private fun avatarStoragePath(rawUrl: String?): String? {
+        val value = rawUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val uri = runCatching { URI(value) }.getOrNull()
+        if (uri?.scheme.isNullOrEmpty()) {
+            val path = uri?.path ?: value
+            return path.trimStart('/').takeIf { '/' in it }
+        }
+        val path = uri?.path
+        if (path == null) return null
+        val markers = listOf("/object/public/avatars/", "/object/sign/avatars/")
+        val marker = markers.firstOrNull { it in path }
+        return marker?.let { path.substringAfter(it).takeIf { objectPath -> objectPath.isNotBlank() } }
     }
 
     @kotlinx.serialization.Serializable

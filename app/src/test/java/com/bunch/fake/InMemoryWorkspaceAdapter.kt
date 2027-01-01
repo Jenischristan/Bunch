@@ -162,7 +162,12 @@ class InMemoryWorkspaceAdapter : WorkspaceGateway {
         if (settings[userId]?.receipts == false) return
         val myChatIds = members.filter { it.user_id == userId }.map { it.chat_id }.toSet()
         messages.values
-            .filter { it.chat_id in myChatIds && it.sender_id != userId && it.status == "sent" }
+            .filter { message ->
+                message.chat_id in myChatIds && message.sender_id != userId && message.status == "sent" &&
+                    message.sender_id?.let { senderId ->
+                        !isBlockedByOwner(userId, senderId) && !isBlockedByOwner(senderId, userId)
+                    } == true
+            }
             .forEach { messages[it.id] = it.copy(status = "delivered") }
     }
 
@@ -206,7 +211,12 @@ class InMemoryWorkspaceAdapter : WorkspaceGateway {
         if (members.none { it.chat_id == chatId && it.user_id == id }) return
         if (settings[id]?.receipts == false) return
         messages.values
-            .filter { it.chat_id == chatId && it.sender_id != id && it.status == "sent" }
+            .filter { message ->
+                message.chat_id == chatId && message.sender_id != id && message.status == "sent" &&
+                    message.sender_id?.let { senderId ->
+                        !isBlockedByOwner(id, senderId) && !isBlockedByOwner(senderId, id)
+                    } == true
+            }
             .forEach { messages[it.id] = it.copy(status = "delivered") }
     }
 
@@ -395,6 +405,20 @@ class InMemoryWorkspaceAdapter : WorkspaceGateway {
         compareByDescending<MessageDto> { parseTimestamp(it.created_at) ?: 0L }
             .thenByDescending { order[it.id] ?: -1 }
 
+    private fun isBlockedByOwner(ownerId: String, viewerId: String): Boolean {
+        if (ownerId == viewerId) return false
+        return blocks.any { b ->
+            b.owner_id == ownerId && (
+                b.profile_id == viewerId || (
+                    b.profile_id == null && users[viewerId]?.let { u ->
+                        b.name.equals(u.fullName, ignoreCase = true) ||
+                            (u.username.isNotBlank() && b.name.equals(u.username, ignoreCase = true))
+                    } == true
+                    )
+                )
+        }
+    }
+
     private fun workspaceSnapshot(
         messageRows: List<MessageDto>,
         reactions: List<ReactionDto>,
@@ -409,20 +433,30 @@ class InMemoryWorkspaceAdapter : WorkspaceGateway {
             .flatMap { m -> members.filter { it.chat_id == m.chat_id }.map { it.user_id } }
             .toSet()
         val visibleProfiles = users.values.filter { it.id == meId || it.id in linkedContactIds || it.id in chatMateIds }
+        val visibleMessages = messageRows.filterNot { m ->
+            m.sender_id != null && isBlockedByOwner(meId, m.sender_id)
+        }
         return RemoteWorkspaceMapper.map(
             meId = meId,
             profiles = visibleProfiles.map {
-                ProfileDto(it.id, it.phoneDisplay, it.first, it.last, it.fullName, it.username, it.dob, it.bio, it.avatarUrl)
+                val masked = it.id != meId && isBlockedByOwner(it.id, meId)
+                if (masked) {
+                    ProfileDto(it.id, null, "", "", com.bunch.data.BLOCKED_USER_NAME, "", null, "", null, blocked_by = true)
+                } else {
+                    ProfileDto(it.id, it.phoneDisplay, it.first, it.last, it.fullName, it.username, it.dob, it.bio, it.avatarUrl)
+                }
             },
             chats = chats.values.toList(),
             members = members.toList(),
-            messages = messageRows,
+            messages = visibleMessages,
             reactions = reactions,
             contacts = contacts.values.toList(),
             settingsRow = settings[meId],
             devices = devices.filter { it.user_id == meId },
             blocks = blocks.filter { it.owner_id == meId },
-            presence = onlineUsers.map { PresenceDto(it, true, nowIso()) },
+            presence = onlineUsers.filterNot { userId ->
+                userId != meId && (isBlockedByOwner(userId, meId) || isBlockedByOwner(meId, userId))
+            }.map { PresenceDto(it, true, nowIso()) },
             hiddenMessageIds = hiddenMessages[meId].orEmpty().toSet(),
             currentDeviceKey = currentDeviceKey ?: this.currentDeviceKey,
             hasMoreByChat = hasMoreByChat,
@@ -535,8 +569,19 @@ class InMemoryWorkspaceAdapter : WorkspaceGateway {
     }
 
     suspend fun replaceBlockedNames(names: List<String>) {
-        blocks.removeAll { it.owner_id == me() }
-        names.distinct().forEach { blocks.add(BlockDto(me(), it)) }
+        val meId = me()
+        blocks.removeAll { it.owner_id == meId }
+        val idByName = buildMap {
+            users.values.forEach { u ->
+                if (u.fullName.isNotBlank()) put(u.fullName.lowercase(), u.id)
+                if (u.username.isNotBlank()) put(u.username.lowercase(), u.id)
+            }
+            contacts.values.filter { it.owner_id == meId && it.contact_id != null && it.display_name.isNotBlank() }
+                .forEach { put(it.display_name.lowercase(), it.contact_id!!) }
+        }
+        names.distinct().forEach { name ->
+            blocks.add(BlockDto(meId, name, profile_id = idByName[name.lowercase()]))
+        }
     }
 
     suspend fun deleteDevice(deviceKey: String) {
@@ -569,14 +614,26 @@ class InMemoryWorkspaceAdapter : WorkspaceGateway {
         requireMember(chatId)
         updateChatPrefs(chatId, mapOf("last_read_at" to kotlinx.serialization.json.JsonPrimitive(nowIso())))
         if (settings[me()]?.receipts == false) return
-        messages.values.filter { it.chat_id == chatId && it.sender_id != me() }
+        val meId = me()
+        messages.values.filter { message ->
+            message.chat_id == chatId && message.sender_id != meId &&
+                message.sender_id?.let { senderId ->
+                    !isBlockedByOwner(meId, senderId) && !isBlockedByOwner(senderId, meId)
+                } == true
+        }
             .forEach { messages[it.id] = it.copy(status = "read") }
     }
 
     suspend fun markAllChatsRead() {
         val now = nowIso()
-        members.replaceAll { m -> if (m.user_id == me()) m.copy(last_read_at = now) else m }
-        messages.replaceAll { _, m -> if (m.sender_id != me()) m.copy(status = "read") else m }
+        val meId = me()
+        members.replaceAll { m -> if (m.user_id == meId) m.copy(last_read_at = now) else m }
+        messages.replaceAll { _, message ->
+            if (message.sender_id != meId && message.sender_id?.let { senderId ->
+                    !isBlockedByOwner(meId, senderId) && !isBlockedByOwner(senderId, meId)
+                } == true
+            ) message.copy(status = "read") else message
+        }
     }
 
     suspend fun markChatUnread(chatId: String, count: Int = 1) {

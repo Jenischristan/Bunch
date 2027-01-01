@@ -70,10 +70,12 @@ internal fun BunchViewModel.openChatMoreSheetImpl() {
 
 internal fun BunchViewModel.askBlockImpl(chatId: String) {
     val c = _state.value.chats.firstOrNull { it.id == chatId } ?: return
+    val otherId = workspace.chatDirectOtherId[chatId] ?: workspace.nameToUserId[c.name]
     if (c.isBlocked) {
         updateUiState { s ->
             s.copy(
                 blockedNames = s.blockedNames - c.name,
+                blockedUserIds = if (otherId != null) s.blockedUserIds - otherId else s.blockedUserIds,
                 chats = s.chats.map { if (it.id == chatId) it.copy(isBlocked = false) else it },
             )
         }
@@ -88,7 +90,10 @@ internal fun BunchViewModel.askBlockImpl(chatId: String) {
                         updateUiState { s ->
                             s.copy(
                                 blockedNames = s.blockedNames + c.name,
-                                chats = s.chats.map { if (it.id == chatId) it.copy(isBlocked = true) else it },
+                                blockedUserIds = if (otherId != null) s.blockedUserIds + otherId else s.blockedUserIds,
+                                chats = s.chats.map {
+                                    if (it.id == chatId) it.copy(isBlocked = true, isOnline = false, lastSeen = null) else it
+                                },
                             )
                         }
                         syncBlockedNames()
@@ -103,6 +108,7 @@ internal fun BunchViewModel.askBlockImpl(chatId: String) {
 
 internal fun BunchViewModel.askReportImpl(chatId: String) {
     val c = _state.value.chats.firstOrNull { it.id == chatId } ?: return
+    val otherId = workspace.chatDirectOtherId[chatId] ?: workspace.nameToUserId[c.name]
     later {
         openActionSheet(
             title = "Report ${c.name}?",
@@ -119,7 +125,10 @@ internal fun BunchViewModel.askReportImpl(chatId: String) {
                     updateUiState { s ->
                         s.copy(
                             blockedNames = s.blockedNames + c.name,
-                            chats = s.chats.map { if (it.id == chatId) it.copy(isBlocked = true) else it },
+                            blockedUserIds = if (otherId != null) s.blockedUserIds + otherId else s.blockedUserIds,
+                            chats = s.chats.map {
+                                if (it.id == chatId) it.copy(isBlocked = true, isOnline = false, lastSeen = null) else it
+                            },
                         )
                     }
                     syncBlockedNames()

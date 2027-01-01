@@ -31,6 +31,8 @@ data class ProfileDto(
     val dob: String? = null,
     val bio: String = "",
     val avatar_url: String? = null,
+    /** True when this profile's owner has blocked the signed-in account. */
+    val blocked_by: Boolean = false,
 )
 
 @Serializable

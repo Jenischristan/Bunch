@@ -23,6 +23,8 @@ data class WorkspaceSnapshot(
     val baseContacts: List<String>,
     val extraContacts: List<String>,
     val blockedNames: Set<String>,
+    /** Profile ids the signed-in account blocked; used to drop their live messages. */
+    val blockedUserIds: Set<String> = emptySet(),
     val devices: List<DeviceEntry>,
     val deviceKeys: Map<String, String>,
     val settings: AppSettings,

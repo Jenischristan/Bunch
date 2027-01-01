@@ -78,8 +78,11 @@ class WorkspaceRealtimeRouterTest {
     }
 
     @Test
-    fun `malformed message update is ignored rather than triggering a full sync`() {
-        assertNull(route("messages", update(mapOf("unexpected" to JsonPrimitive(1)))))
+    fun `malformed message update triggers a full sync`() {
+        assertEquals(
+            WorkspaceEvent.RefreshRequested,
+            route("messages", update(mapOf("unexpected" to JsonPrimitive(1)))),
+        )
     }
 
     @Test

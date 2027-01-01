@@ -472,9 +472,11 @@ internal fun BunchViewModel.attachRecentFileImpl(entry: RecentFileEntry) {
 
 internal fun BunchViewModel.unblockActiveChatImpl() {
     val c = _state.value.activeChat ?: return
+    val otherId = workspace.chatDirectOtherId[c.id] ?: workspace.nameToUserId[c.name]
     updateUiState { s ->
         s.copy(
             blockedNames = s.blockedNames - c.name,
+            blockedUserIds = if (otherId != null) s.blockedUserIds - otherId else s.blockedUserIds,
             chats = s.chats.map { if (it.id == c.id) it.copy(isBlocked = false) else it },
         )
     }

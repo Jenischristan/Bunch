@@ -10,6 +10,9 @@ import java.util.UUID
 
 const val DELETED_MESSAGE_TEXT = "This message was deleted"
 
+/** Shown instead of the real name when the account owner has blocked the viewer. */
+const val BLOCKED_USER_NAME = "Bunch User"
+
 @Serializable
 enum class MsgStatus { PENDING, SENT, DELIVERED, READ }
 

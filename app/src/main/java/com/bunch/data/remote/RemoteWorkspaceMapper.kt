@@ -4,6 +4,7 @@ import com.bunch.data.formatDateHeader
 import com.bunch.data.formatTime24
 import com.bunch.workspace.WorkspaceSnapshot
 import com.bunch.data.AppSettings
+import com.bunch.data.BLOCKED_USER_NAME
 import com.bunch.data.ChatItem
 import com.bunch.data.DeviceEntry
 import com.bunch.data.GroupMember
@@ -37,18 +38,14 @@ internal object RemoteWorkspaceMapper {
         val myMemberships = members.filter { it.user_id == meId && !it.is_hidden }
         val myChatIds = myMemberships.map { it.chat_id }.toSet()
         val messagesByChat = messages.filter { it.chat_id in myChatIds }.groupBy { it.chat_id }
-        val reactionsByMessage = reactions.groupBy { it.message_id }
         val membersByChat = members.groupBy { it.chat_id }
         val contactByUserId = contacts.filter { it.contact_id != null }.associateBy { it.contact_id }
         val contactById = contacts.associateBy { it.id }
         val blockedNames = blocks.map { it.name }.toSet()
+        // Accounts that blocked the viewer: server-side masking already hides their
+        // fields, but the client must not restore a saved contact name or picture.
+        val maskedIds = profiles.filter { it.blocked_by && it.id != meId }.map { it.id }.toSet()
         val nowMs = System.currentTimeMillis()
-        val onlineByUserId = presence.associate { p ->
-            val seenMs = parseTimestamp(p.last_seen)
-            // Heartbeats run every 15s; anything older than 45s is a disconnected device.
-            val online = p.is_online && seenMs != null && nowMs - seenMs < 45 * 1000L
-            p.user_id to (online to seenMs?.let { formatTime24(it) })
-        }
 
         val userIdToName = mutableMapOf<String, String>()
         val nameToUserId = mutableMapOf<String, String>()
@@ -57,20 +54,29 @@ internal object RemoteWorkspaceMapper {
         val personInfo = mutableMapOf<String, PersonInfo>()
 
         profiles.forEach { p ->
-            val name = if (p.id == meId) me?.full_name?.ifBlank { "Me" }.orEmpty() else p.full_name.ifBlank { p.username }
+            val masked = p.id in maskedIds
+            val name = when {
+                p.id == meId -> me?.full_name?.ifBlank { "Me" }.orEmpty()
+                masked -> BLOCKED_USER_NAME
+                else -> p.full_name.ifBlank { p.username }
+            }
             if (name.isNotBlank()) {
                 userIdToName[p.id] = name
                 if (p.id != meId || name !in nameToUserId) nameToUserId[name] = p.id
-                if (p.username.isNotBlank()) usernames[name] = p.username
-                portableRef(p.avatar_url)?.let { picsMap[name] = it }
-                personInfo[name] = PersonInfo(
-                    bio = p.bio,
-                    birthday = formatBirthdayLong(p.dob),
-                    phone = p.phone.orEmpty(),
-                )
+                if (!masked) {
+                    if (p.username.isNotBlank()) usernames[name] = p.username
+                    portableRef(p.avatar_url)?.let { picsMap[name] = it }
+                    personInfo[name] = PersonInfo(
+                        bio = p.bio,
+                        birthday = formatBirthdayLong(p.dob),
+                        phone = p.phone.orEmpty(),
+                    )
+                }
             }
         }
         contacts.forEach { c ->
+            // A saved contact name must never reveal an account that blocked the viewer.
+            if (c.contact_id != null && c.contact_id in maskedIds) return@forEach
             val name = c.display_name
             if (name.isNotBlank()) {
                 c.username?.takeIf { it.isNotBlank() }?.let { usernames[name] = it }
@@ -94,6 +100,29 @@ internal object RemoteWorkspaceMapper {
             }
         }
 
+        // Senders the viewer blocked. RLS hides their messages server side; filtering
+        // here covers the cached workspace and Realtime events too. Resolves by saved
+        // contact name when an older block row has no profile_id yet.
+        val blockedUserIds = blocks.mapNotNull { block ->
+            block.profile_id ?: profiles.firstOrNull { profile ->
+                profile.id != meId && (
+                    profile.full_name.equals(block.name, ignoreCase = true) ||
+                        profile.username.equals(block.name, ignoreCase = true)
+                    )
+            }?.id
+        }.toSet()
+        val reactionsByMessage = reactions
+            .filterNot { it.user_id in blockedUserIds }
+            .groupBy { it.message_id }
+        val onlineByUserId = presence
+            .filterNot { it.user_id in maskedIds || it.user_id in blockedUserIds }
+            .associate { p ->
+                val seenMs = parseTimestamp(p.last_seen)
+                // Heartbeats run every 15s; anything older than 45s is a disconnected device.
+                val online = p.is_online && seenMs != null && nowMs - seenMs < 45 * 1000L
+                p.user_id to (online to seenMs?.let { formatTime24(it) })
+            }
+
         val chatDirectOtherId = mutableMapOf<String, String>()
         val chatItems = myMemberships.mapNotNull { mine ->
             val chat = chats.firstOrNull { it.id == mine.chat_id } ?: return@mapNotNull null
@@ -103,8 +132,12 @@ internal object RemoteWorkspaceMapper {
             if (otherId != null) chatDirectOtherId[chat.id] = otherId
             val displayName = when {
                 isSelfChat -> me?.full_name?.ifBlank { "Me" } ?: "Me"
-                otherId != null -> contactByUserId[otherId]?.display_name
-                    ?: profileById[otherId]?.full_name?.ifBlank { profileById[otherId]?.username }.orEmpty()
+                otherId != null -> if (otherId in maskedIds) {
+                    BLOCKED_USER_NAME
+                } else {
+                    contactByUserId[otherId]?.display_name
+                        ?: profileById[otherId]?.full_name?.ifBlank { profileById[otherId]?.username }.orEmpty()
+                }
                 else -> chat.name.orEmpty()
             }
 
@@ -117,7 +150,11 @@ internal object RemoteWorkspaceMapper {
             }.toMap()
             val avatar = when {
                 isSelfChat -> listOfNotNull(portableRef(me?.avatar_url))
-                otherId != null -> listOfNotNull(portableRef(profileById[otherId]?.avatar_url))
+                otherId != null -> if (otherId in maskedIds) {
+                    emptyList()
+                } else {
+                    listOfNotNull(portableRef(profileById[otherId]?.avatar_url))
+                }
                 else -> chat.avatar_refs.mapNotNull { portableRef(it) }
             }
             val rawMessages = messagesByChat[chat.id].orEmpty()
@@ -125,7 +162,9 @@ internal object RemoteWorkspaceMapper {
             val lastReadMs = mine.last_read_at?.let { parseTimestamp(it) }
             val visibleMessages = rawMessages.filter { m ->
                 val ms = parseTimestamp(m.created_at)
-                m.id !in hiddenMessageIds && (clearedMs == null || (ms != null && ms > clearedMs))
+                val blockedSender = m.sender_id != null && m.sender_id in blockedUserIds
+                !blockedSender && m.id !in hiddenMessageIds &&
+                    (clearedMs == null || (ms != null && ms > clearedMs))
             }
             val history = visibleMessages.map { m ->
                 val senderProfile = m.sender_id?.let { profileById[it] }
@@ -174,7 +213,7 @@ internal object RemoteWorkspaceMapper {
             ChatItem(
                 id = chat.id,
                 name = displayName,
-                originalName = if (otherId != null) profileById[otherId]?.full_name else null,
+                originalName = if (otherId != null && otherId in maskedIds) null else if (otherId != null) profileById[otherId]?.full_name else null,
                 isGroup = chat.kind == "group",
                 isSupport = false,
                 avatar = avatar,
@@ -184,10 +223,12 @@ internal object RemoteWorkspaceMapper {
                 status = if (last?.isMe == true) last.status else null,
                 isFav = mine.is_fav,
                 isPinned = mine.is_pinned,
-                isOnline = isSelfChat || otherId?.let { onlineByUserId[it]?.first } == true,
-                lastSeen = if (isSelfChat) null else otherId?.let { onlineByUserId[it]?.second },
+                isOnline = isSelfChat || (otherId != null && otherId !in maskedIds && onlineByUserId[otherId]?.first == true),
+                lastSeen = if (isSelfChat || otherId in maskedIds) null else otherId?.let { onlineByUserId[it]?.second },
                 isMuted = mine.is_muted,
-                isBlocked = displayName in blockedNames,
+                // "Blocked" is only ever the viewer's own block; a runtime block by the
+                // other party is rendered as a masked profile, not as a blocked chat.
+                isBlocked = (otherId != null && otherId in blockedUserIds) || displayName in blockedNames,
                 members = memberNames,
                 flares = flares,
                 history = history,
@@ -223,7 +264,10 @@ internal object RemoteWorkspaceMapper {
             )
         } ?: AppSettings(uname = me?.username.orEmpty(), hasPass = true)
 
-        val contactNames = contacts.map { it.display_name }.distinct()
+        val contactNames = contacts
+            .filterNot { it.contact_id != null && it.contact_id in maskedIds }
+            .map { it.display_name }
+            .distinct()
         fun displayDevice(dev: DeviceDto): DeviceEntry {
             val isCurrent = dev.device_key == currentDeviceKey
             return DeviceEntry(
@@ -252,6 +296,7 @@ internal object RemoteWorkspaceMapper {
             baseContacts = emptyList(),
             extraContacts = contactNames,
             blockedNames = blockedNames,
+            blockedUserIds = blockedUserIds,
             devices = deviceEntries,
             deviceKeys = devices.associate { displayDevice(it).name to it.device_key },
             settings = settings,

@@ -64,6 +64,7 @@ class BunchViewModelTest {
 
     @Before
     fun setUp() {
+        com.bunch.data.BunchLocalStore(context).clearCachedWorkspace()
         backend = InMemoryWorkspaceAdapter()
         vm = BunchViewModel(context.applicationContext as android.app.Application, backend)
         vm.finishSplash()
@@ -635,7 +636,9 @@ class BunchViewModelTest {
         vm.selectMessage(2)
         vm.deleteSelectedMessage()
         actionSheet {
-            (vm.state.value.dialog as DialogState.ActionSheet).actions.first().onClick()
+            val cancelSending = (vm.state.value.dialog as DialogState.ActionSheet).actions
+                .first { it.label == "Cancel sending" }
+            cancelSending.onClick()
         }
         flush()
         assertEquals(2, vm.state.value.activeChat?.history?.size)

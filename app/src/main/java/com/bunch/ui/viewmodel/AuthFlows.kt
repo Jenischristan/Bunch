@@ -419,6 +419,7 @@ internal fun BunchViewModel.performLogoutImpl() {
             baseContacts = emptyList(),
             extraContacts = emptyList(),
             blockedNames = emptySet(),
+            blockedUserIds = emptySet(),
             devices = emptyList(),
             activeChatId = null,
             profileOpen = false,

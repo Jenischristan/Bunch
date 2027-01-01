@@ -79,6 +79,7 @@ class WorkspaceReconciler(
                 baseContacts = ws.baseContacts,
                 extraContacts = ws.extraContacts,
                 blockedNames = ws.blockedNames,
+                blockedUserIds = ws.blockedUserIds,
                 devices = ws.devices,
                 deviceKeys = ws.deviceKeys,
                 settings = ws.settings,
@@ -96,6 +97,10 @@ class WorkspaceReconciler(
     ): Reconciliation {
         val chat = state.chats.firstOrNull { it.id == event.chatId }
             ?: return Reconciliation(state, listOf(WorkspaceEffect.RefreshWorkspace))
+        // A sender this account blocked never reaches the chat, the unread count or a receipt.
+        if (event.senderId != null && event.senderId in state.blockedUserIds) {
+            return Reconciliation(state)
+        }
         if (event.message.id in state.hiddenMessageIds ||
             chat.history.orEmpty().any { it.id == event.message.id }
         ) return Reconciliation(state)

@@ -35,6 +35,7 @@ data class WorkspaceState(
     val baseContacts: List<String> = emptyList(),
     val extraContacts: List<String> = emptyList(),
     val blockedNames: Set<String> = emptySet(),
+    val blockedUserIds: Set<String> = emptySet(),
     val devices: List<DeviceEntry> = emptyList(),
     val deviceKeys: Map<String, String> = emptyMap(),
     val settings: AppSettings = AppSettings(),

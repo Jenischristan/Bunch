@@ -139,9 +139,11 @@ internal fun BunchViewModel.promptRemoveDeviceImpl(index: Int) {
     }
 
 internal fun BunchViewModel.unblockPersonImpl(name: String) {
+    val uid = workspace.nameToUserId[name]
     updateUiState { s ->
         s.copy(
             blockedNames = s.blockedNames - name,
+            blockedUserIds = if (uid != null) s.blockedUserIds - uid else s.blockedUserIds,
             chats = s.chats.map { if (it.name == name) it.copy(isBlocked = false) else it },
         )
     }
@@ -162,6 +164,7 @@ internal fun BunchViewModel.commitBlockedPickerImpl() {
         showToast("Select a contact first")
         return
     }
+    val chosenIds = chosen.mapNotNull { workspace.nameToUserId[it] }.toSet()
     openActionSheet(
         title = "Block ${chosen.size} selected?",
         actions = listOf(
@@ -169,7 +172,10 @@ internal fun BunchViewModel.commitBlockedPickerImpl() {
                 updateUiState { s ->
                     s.copy(
                         blockedNames = s.blockedNames + chosen,
-                        chats = s.chats.map { if (it.name in chosen) it.copy(isBlocked = true) else it },
+                        blockedUserIds = s.blockedUserIds + chosenIds,
+                        chats = s.chats.map {
+                            if (it.name in chosen) it.copy(isBlocked = true, isOnline = false, lastSeen = null) else it
+                        },
                         blockedPickerSelected = emptySet(),
                         settingsPath = s.settingsPath.dropLast(1),
                     )

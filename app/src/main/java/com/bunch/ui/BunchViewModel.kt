@@ -91,11 +91,13 @@ class BunchViewModel(
                 val after = transform(before)
                 if (after.chats !== before.chats ||
                     after.blockedNames !== before.blockedNames ||
+                    after.blockedUserIds !== before.blockedUserIds ||
                     after.devices !== before.devices
                 ) {
                     workspace = workspace.copy(
                         chats = after.chats,
                         blockedNames = after.blockedNames,
+                        blockedUserIds = after.blockedUserIds,
                         devices = after.devices,
                     )
                 }
@@ -313,6 +315,7 @@ class BunchViewModel(
                     baseContacts = w.baseContacts,
                     extraContacts = w.extraContacts,
                     blockedNames = w.blockedNames,
+                    blockedUserIds = w.blockedUserIds,
                     devices = w.devices,
                     // Only a server snapshot brings new settings. Other events hold the copy from the
                     // last snapshot, which would briefly undo a choice the user has just made.
@@ -355,8 +358,11 @@ class BunchViewModel(
     /** Realtime fallback so messages notify while the app is running, even before FCM is configured. */
     internal fun notifyFromRealtime(event: WorkspaceEvent.IncomingMessage, s: BunchUiState) {
         if (event.message.isMe || event.senderId == event.currentUserId) return
+        if (event.senderId != null && event.senderId in s.blockedUserIds) return
         val chat = s.chats.firstOrNull { it.id == event.chatId } ?: return
+        if (chat.isBlocked) return
         val sender = event.message.sender.ifBlank { chat.name }
+        if (s.isBlockedName(sender)) return
         val push = PushMessage(
             messageId = event.message.id,
             chatId = chat.id,
