@@ -45,7 +45,8 @@ internal object RemoteWorkspaceMapper {
         val nowMs = System.currentTimeMillis()
         val onlineByUserId = presence.associate { p ->
             val seenMs = parseTimestamp(p.last_seen)
-            val online = p.is_online && seenMs != null && nowMs - seenMs < 3 * 60 * 1000L
+            // Heartbeats run every 15s; anything older than 45s is a disconnected device.
+            val online = p.is_online && seenMs != null && nowMs - seenMs < 45 * 1000L
             p.user_id to (online to seenMs?.let { formatTime24(it) })
         }
 

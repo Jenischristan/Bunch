@@ -61,7 +61,7 @@ internal fun SettingsAppearanceSection(
             SettingsRow("Theme", s.themeMode) { vm.openSettingOptionSheet("mode") }
             SettingsRow("Color scheme", s.colorScheme) { vm.openSettingsScreen("colors") }
             SettingsRow("Chat doodles", s.doodleStyle) { vm.openSettingsScreen("doodles") }
-            SettingsRow("App icon", com.bunch.AppIcons.label(s.appIcon)) { vm.openSettingsScreen("icons") }
+            SettingsRow("App icon", AppIcons.label(s.appIcon)) { vm.openSettingsScreen("icons") }
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = "Quick colors",

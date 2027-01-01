@@ -147,7 +147,7 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
             }
             val session = auth.currentSessionOrNull()
             if (session == null) {
-                if (attempt < 3) kotlinx.coroutines.delay(350L * (attempt + 1))
+                if (attempt < 3) delay(350L * (attempt + 1))
                 return@repeat
             }
             val freshEnough = session.expiresAt > kotlin.time.Clock.System.now() + margin
@@ -161,7 +161,7 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
                 runCatching { auth.startAutoRefreshForCurrentSession() }
                 return
             }
-            if (attempt < 3) kotlinx.coroutines.delay(350L * (attempt + 1))
+            if (attempt < 3) delay(350L * (attempt + 1))
         }
         if (auth.currentSessionOrNull() != null) {
             runCatching { auth.startAutoRefreshForCurrentSession() }
@@ -173,11 +173,21 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
         return try {
             client.auth.retrieveUserForCurrentSession(updateSession = false)
             true
-        } catch (_: Exception) {
-            // The session was revoked on the server (e.g. removed from Manage devices).
-            runCatching { client.auth.clearSession() }
-            runCatching { client.realtime.disconnect() }
-            false
+        } catch (e: Exception) {
+            val message = (e.message.orEmpty() + " " + (e.cause?.message.orEmpty())).lowercase()
+            val revoked = message.contains("401") || message.contains("403") ||
+                message.contains("session_not_found") || message.contains("unauthorized") ||
+                message.contains("invalid claim") || message.contains("jwt")
+            if (revoked) {
+                // The session was revoked on the server (e.g. removed from Manage devices).
+                runCatching { client.auth.clearSession() }
+                runCatching { client.realtime.disconnect() }
+                false
+            } else {
+                // Server is unreachable or transiently failing: keep the local session
+                // so cached chats stay readable instead of showing the login screen.
+                true
+            }
         }
     }
 
@@ -479,15 +489,17 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
 
     private fun supportMessageToUi(dto: SupportMessageDto, dateHeader: String? = null): ChatMessage {
         val ms = parseTimestamp(dto.created_at) ?: System.currentTimeMillis()
+        val kind = dto.meta?.get("kind")?.jsonPrimitive?.content.orEmpty()
+        val fromBunch = kind in setOf("new_device_login", "device_verification_prompt", "device_trusted")
         return ChatMessage(
             id = dto.id,
             dateHeader = dateHeader,
-            isMe = dto.meta?.get("kind")?.jsonPrimitive?.content != "new_device_login",
-            sender = if (dto.meta?.get("kind")?.jsonPrimitive?.content == "new_device_login") "Bunch" else "",
+            isMe = !fromBunch,
+            sender = if (fromBunch) "Bunch" else "",
             text = dto.body,
             time = formatTime24(ms),
             status = MsgStatus.SENT,
-            isSecurityAlert = dto.meta?.get("kind")?.jsonPrimitive?.content == "new_device_login",
+            isSecurityAlert = kind == "new_device_login",
             createdAt = dto.created_at,
         )
     }

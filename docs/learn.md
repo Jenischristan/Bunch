@@ -42,7 +42,7 @@ The per-install identity that distinguishes two installations signed in to the s
 
 ## 10. Device-local state
 
-**AppLock** and **Theme** never cross the seam — they stay on the device, alongside recently picked files. Everything else is server state.
+**AppLock** and **Theme** never cross the seam — they stay on the device, alongside recently picked files and a read-only cache of the last synced Workspace so chats remain readable when the server is unreachable. Everything else is server state.
 
 ---
 

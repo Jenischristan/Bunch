@@ -31,7 +31,9 @@ internal object RealtimeWorkspaceDecoder {
         val metaKind = runCatching {
             action.decodeRecordOrNull<JsonObject>()?.get("meta")?.jsonObject?.get("kind")?.jsonPrimitive?.content
         }.getOrNull()
-        if (metaKind == "new_device_login") return WorkspaceEvent.SecurityAlert
+        if (metaKind == "new_device_login" || metaKind == "device_verification_prompt") {
+            return WorkspaceEvent.SecurityAlert
+        }
         val dto = runCatching { action.decodeRecordOrNull<MessageDto>() }.getOrNull() ?: return null
         val senderName = dto.sender_id?.let { userIdToName[it] }.orEmpty()
         val message = dto.toChatMessage(

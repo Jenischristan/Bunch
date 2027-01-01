@@ -3,6 +3,7 @@ package com.bunch.ui
 import com.bunch.workspace.WorkspaceCommand
 import androidx.lifecycle.viewModelScope
 import com.bunch.data.SheetAction
+import com.bunch.push.PushRuntime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -39,6 +40,7 @@ internal fun BunchViewModel.lockAppNowImpl() {
     }
 
 internal fun BunchViewModel.onAppStoppedImpl() {
+    PushRuntime.setAppInForeground(false)
     backgroundedAtMs = System.currentTimeMillis()
     presenceJob?.cancel()
     presenceJob = null
@@ -50,6 +52,7 @@ internal fun BunchViewModel.onAppStoppedImpl() {
     }
 
 internal fun BunchViewModel.onAppStartedImpl() {
+    PushRuntime.setAppInForeground(true)
     if (!remoteSessionActive && !_state.value.showSplash && gateway?.currentUserId() != null) {
         retryLoadChats()
     } else if (remoteSessionActive) {
@@ -109,7 +112,7 @@ internal fun BunchViewModel.submitAppLockPinImpl(pin: String) {
         }
     }
     val storedHash = store.loadAppLockPinHash()
-    val pinMatches = if (verifiesExistingPin) store.verifyPin(pin, storedHash) else false
+    val pinMatches = verifiesExistingPin && store.verifyPin(pin, storedHash)
 
     fun onWrongPin() {
         recordAppLockPinFailure()
@@ -128,6 +131,7 @@ internal fun BunchViewModel.submitAppLockPinImpl(pin: String) {
                 store.clearAppLockFailures()
                 backgroundedAtMs = 0L
                 updateUiState { it.copy(appLockMode = null, appLockError = "") }
+                drainPendingPushChat()
             } else {
                 onWrongPin()
             }
@@ -196,6 +200,7 @@ internal fun BunchViewModel.submitAppLockPinImpl(pin: String) {
                 updateUiState {
                     it.copy(appLockEnabled = false, appLockMode = null, appLockError = "")
                 }
+                drainPendingPushChat()
                 showToast("App lock turned off")
             } else {
                 onWrongPin()

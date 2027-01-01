@@ -14,6 +14,7 @@ import com.bunch.data.PollData
 import com.bunch.data.RecentFileEntry
 import com.bunch.data.SharedContactData
 import com.bunch.data.SheetAction
+import com.bunch.push.PushNotifierHolder
 import com.bunch.workspace.PendingSend
 import com.bunch.workspace.WorkspaceEvent
 import kotlinx.coroutines.flow.update
@@ -37,6 +38,7 @@ internal fun BunchViewModel.openChatImpl(chatId: String) {
             selectedChatRowId = null,
         )
     }
+    runCatching { PushNotifierHolder.get(getApplication()).cancel(chatId) }
     if (remoteSessionActive && chatId != SUPPORT_CHAT_ID) {
         remoteCall(refresh = true) { repo ->
             runCatching { repo.submit(WorkspaceCommand.ManageAccount(WorkspaceCommand.AccountAction.UpdatePresence(true, deviceKey))) }

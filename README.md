@@ -2,7 +2,7 @@
 
 A cosy, Lagoon-themed Android messaging app for chats, groups, favourites and plans, with seamless light and dark modes.
 
-Built with Kotlin, Jetpack Compose (Material 3), and a Supabase backend. The signed-in account's server state is the single source of truth for the **Workspace**; device-local storage keeps only the theme, AppLock PIN and recently picked files. There is no demo seed data.
+Built with Kotlin, Jetpack Compose (Material 3), and a Supabase backend. The signed-in account's server state is the single source of truth for the **Workspace**; device-local storage keeps the theme, AppLock PIN, recently picked files, and a read-only snapshot of the last synced Workspace for offline viewing. There is no demo seed data.
 
 ## Features
 

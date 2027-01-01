@@ -66,13 +66,15 @@ internal fun BunchViewModel.retryLoadChatsImpl() {
             startRemoteSync()
             if (needsHeartbeat) startPresenceHeartbeat()
         } catch (e: Exception) {
+            val hasCachedChats = _state.value.chats.isNotEmpty()
             updateUiState {
                 it.copy(
-                    previewMode = PreviewMode.ERROR,
+                    previewMode = if (hasCachedChats) PreviewMode.NORMAL else PreviewMode.ERROR,
+                    isOffline = true,
                     backendError = "Can’t reach the backend: ${e.message?.take(80) ?: "connection error"}",
                 )
             }
-            showToast("Can’t reach the backend")
+            showToast(if (hasCachedChats) "Offline — showing saved chats" else "Can’t reach the backend")
         }
     }
     }

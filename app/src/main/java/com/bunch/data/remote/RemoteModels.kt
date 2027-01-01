@@ -288,7 +288,12 @@ internal fun formatBirthdayLong(iso: String?): String {
     if (parts.size != 3) return iso
     val month = parts[1].toIntOrNull() ?: return iso
     val monthName = SimpleDateFormat("MMMM", Locale.US).format(
-        Calendar.getInstance().apply { set(Calendar.MONTH, month - 1) }.time,
+        Calendar.getInstance().apply {
+            clear()
+            set(Calendar.YEAR, 2000)
+            set(Calendar.MONTH, month - 1)
+            set(Calendar.DAY_OF_MONTH, 1)
+        }.time,
     )
     return "${parts[2].toIntOrNull() ?: parts[2]} $monthName ${parts[0]}"
 }

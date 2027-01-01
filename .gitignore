@@ -19,3 +19,7 @@ debug.keystore
 .android-preview/
 .agents/
 app/google-services.json
+gradle/gradle-daemon-jvm.properties
+.idea/deviceManager.xml
+.idea/deviceHardwareInput.xml
+.idea/inspectionProfiles/

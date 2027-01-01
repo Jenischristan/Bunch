@@ -73,7 +73,7 @@ fun BunchBottomSheetOverlay(
             isShown = true
         } else {
             isShown = false
-            kotlinx.coroutines.delay(220)
+            delay(220)
             visibleDialog = null
         }
     }

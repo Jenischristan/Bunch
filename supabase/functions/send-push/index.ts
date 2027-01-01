@@ -6,8 +6,9 @@
 
 type Job = {
   id: string
-  message_id: string
-  chat_id: string
+  message_id: string | null
+  support_message_id: string | null
+  chat_id: string | null
   user_id: string
   device_key: string
   fcm_token: string
@@ -90,22 +91,21 @@ async function sendFcm(token: string, job: Job, accessToken: string, projectId: 
         validate_only: false,
         message: {
           token,
-          notification: { title: job.title, body: job.body },
+          // Data-only: Android always hands the message to BunchMessagingService, so
+          // PushPolicy (foreground/mute switches) and the per-chat deep link apply in
+          // every app state, including background and killed.
           data: {
-            message_id: job.message_id,
-            chat_id: job.chat_id,
+            message_id: job.message_id ?? job.support_message_id ?? "",
+            chat_id: job.chat_id ?? "support",
+            chat_name: job.title,
+            title: job.title,
             sender_name: job.sender_name,
             is_group: String(job.is_group),
             is_support: String(job.is_support),
             body: job.body,
           },
           android: {
-            notification: {
-              channel_id: "bunch_chat_messages",
-              notification_priority: "PRIORITY_HIGH",
-              icon: "ic_stat_bunch",
-              color: "#6FDCEF",
-            },
+            priority: "high",
             ttl: "2419200s",
           },
         },

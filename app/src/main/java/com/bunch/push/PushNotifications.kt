@@ -32,17 +32,18 @@ internal data class PushMessage(
 
 /** Single source of truth for whether an incoming message should produce a notification. */
 internal object PushPolicy {
+    /** No notification at all while Bunch is in the foreground; the user is already looking at it. */
     fun shouldNotify(
         message: PushMessage,
         notificationsEnabled: Boolean,
         mutedChatIds: Set<String>,
-        activeChatId: String?,
         systemNotificationsEnabled: Boolean,
-    ): Boolean = notificationsEnabled &&
+        appInForeground: Boolean = false,
+    ): Boolean = !appInForeground &&
+        notificationsEnabled &&
         systemNotificationsEnabled &&
         message.chatId.isNotBlank() &&
         message.body.isNotBlank() &&
-        message.chatId != activeChatId &&
         message.chatId !in mutedChatIds
 }
 

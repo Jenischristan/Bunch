@@ -2,6 +2,7 @@ package com.bunch.data
 
 import android.content.Context
 import android.os.Build
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
@@ -92,8 +93,7 @@ class BunchLocalStore(context: Context) {
             val iterations = parts[1].toIntOrNull() ?: return false
             val salt = unhex(parts[2]) ?: return false
             val expected = unhex(parts[3]) ?: return false
-            if (iterations < 10_000 || salt.size < 8 || expected.size < 16) return false
-            return MessageDigest.isEqual(pbkdf2Pin(pin, salt, iterations), expected)
+            return !(iterations < 10_000 || salt.size < 8 || expected.size < 16) && MessageDigest.isEqual(pbkdf2Pin(pin, salt, iterations), expected)
         }
         // Legacy unsalted hash from earlier builds: verify once, then upgrade to PBKDF2.
         if (MessageDigest.isEqual(
@@ -293,6 +293,33 @@ class BunchLocalStore(context: Context) {
         prefs.edit().putString("device_key", key).commit()
     }
 
+    private fun cachedWorkspaceFile(userId: String): File =
+        File(appContext.filesDir, "bunch_cache_${sha256(userId).take(16)}.json")
+
+    fun loadCachedWorkspaceUserId(): String? = prefs.getString("cached_workspace_user", null)
+
+    fun loadCachedWorkspace(userId: String): String? =
+        cachedWorkspaceFile(userId).takeIf { it.exists() }?.readText()
+
+    fun saveCachedWorkspace(userId: String, json: String) {
+        val file = cachedWorkspaceFile(userId)
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        runCatching {
+            tmp.writeText(json)
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
+            prefs.edit().putString("cached_workspace_user", userId).apply()
+        }
+    }
+
+    fun clearCachedWorkspace() {
+        prefs.edit().remove("cached_workspace_user").apply()
+        appContext.filesDir.listFiles { _, name -> name.startsWith("bunch_cache_") }
+            ?.forEach { runCatching { it.delete() } }
+    }
+
     fun deviceModelLabel(): String {
         val maker = Build.MANUFACTURER.orEmpty().trim().replaceFirstChar { it.uppercaseChar() }
         val model = Build.MODEL.orEmpty().trim()
@@ -341,7 +368,7 @@ class BunchLocalStore(context: Context) {
 
     fun saveSeenSupportMessageIds(ids: Set<String>) {
         val arr = JSONArray()
-        ids.toList().takeLast(200).forEach { arr.put(it) }
+        ids.toList().takeLast(1000).forEach { arr.put(it) }
         prefs.edit().putString("seen_support_message_ids", arr.toString()).apply()
     }
 }

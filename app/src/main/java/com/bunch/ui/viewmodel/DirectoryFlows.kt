@@ -233,7 +233,7 @@ internal fun BunchViewModel.toggleNewChatSelectedPersonImpl(name: String, enterP
     updateUiState { s ->
         val next = if (name in s.newChatSelectedPeople) s.newChatSelectedPeople - name else s.newChatSelectedPeople + name
         s.copy(
-            newChatPickMode = if (enterPickMode) true else s.newChatPickMode,
+            newChatPickMode = enterPickMode || s.newChatPickMode,
             newChatSelectedPeople = next,
         )
     }

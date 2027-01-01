@@ -304,21 +304,21 @@ fun ProfileScreen(
                                     if (!info?.bio.isNullOrBlank()) {
                                         ProfileInfoRow(
                                             icon = BunchIcons.InformationLine,
-                                            value = info!!.bio,
+                                            value = info.bio,
                                             label = if (chat?.isGroup == true) "About" else "Bio",
                                         )
                                     }
                                     if (!info?.birthday.isNullOrBlank()) {
                                         ProfileInfoRow(
                                             icon = BunchIcons.CakeLine,
-                                            value = info!!.birthday,
+                                            value = info.birthday,
                                             label = "Birthday",
                                         )
                                     }
                                     if (!info?.phone.isNullOrBlank()) {
                                         ProfileInfoRow(
                                             icon = BunchIcons.PhoneLine,
-                                            value = info!!.phone,
+                                            value = info.phone,
                                             label = "Phone",
                                         )
                                     }

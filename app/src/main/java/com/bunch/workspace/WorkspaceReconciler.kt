@@ -39,7 +39,11 @@ class WorkspaceReconciler(
             ),
         )
         WorkspaceEvent.QueueCleared -> Reconciliation(state.copy(pendingSends = emptyList()))
-        WorkspaceEvent.SignedOut -> Reconciliation(WorkspaceState())
+        // Keep seen support message IDs so signing back in does not re-flag old Bunch
+        // chat messages as unread on this device.
+        WorkspaceEvent.SignedOut -> Reconciliation(
+            WorkspaceState(seenSupportMessageIds = state.seenSupportMessageIds),
+        )
     }
 
     private fun loadSnapshot(

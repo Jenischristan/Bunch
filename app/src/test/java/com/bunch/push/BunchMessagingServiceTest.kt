@@ -44,7 +44,8 @@ class BunchMessagingServiceTest {
 
     @Test
     fun `muted groups and chats do not post notifications while unmuted ones do`() {
-        PushRuntime.update(mutedChatIds = setOf("group-1"), notificationsEnabled = true, activeChatId = null)
+        PushRuntime.setAppInForeground(false)
+        PushRuntime.update(mutedChatIds = setOf("group-1"), notificationsEnabled = true)
 
         service.onMessageReceived(message("group-1", "Trail at 6", isGroup = true))
         assertEquals(emptyList<PushMessage>(), notifier.shown)
@@ -52,23 +53,25 @@ class BunchMessagingServiceTest {
         service.onMessageReceived(message("direct-1", "Hello"))
         assertEquals(listOf("direct-1"), notifier.shown.map { it.chatId })
 
-        PushRuntime.update(mutedChatIds = emptySet(), notificationsEnabled = true, activeChatId = null)
+        PushRuntime.update(mutedChatIds = emptySet(), notificationsEnabled = true)
         service.onMessageReceived(message("group-1", "Trail at 6", isGroup = true))
         assertEquals(listOf("direct-1", "group-1"), notifier.shown.map { it.chatId })
         assertEquals("Ada: Trail at 6", notifier.shown.last().let { "${it.senderName}: ${it.body}" })
     }
 
     @Test
-    fun `global switch and open chat suppress notifications`() {
-        PushRuntime.update(emptySet(), notificationsEnabled = false, activeChatId = null)
+    fun `global switch and foreground suppress notifications while background posts normally`() {
+        PushRuntime.setAppInForeground(false)
+        PushRuntime.update(emptySet(), notificationsEnabled = false)
         service.onMessageReceived(message("direct-1"))
         assertEquals(emptyList<PushMessage>(), notifier.shown)
 
-        PushRuntime.update(emptySet(), notificationsEnabled = true, activeChatId = "direct-1")
+        PushRuntime.update(emptySet(), notificationsEnabled = true)
+        PushRuntime.setAppInForeground(true)
         service.onMessageReceived(message("direct-1"))
         assertEquals(emptyList<PushMessage>(), notifier.shown)
 
-        PushRuntime.update(emptySet(), notificationsEnabled = true, activeChatId = "other-chat")
+        PushRuntime.setAppInForeground(false)
         service.onMessageReceived(message("direct-1"))
         assertEquals(listOf("direct-1"), notifier.shown.map { it.chatId })
     }

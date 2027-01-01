@@ -1,11 +1,13 @@
 package com.bunch.workspace
 
+import kotlinx.serialization.Serializable
 import com.bunch.data.AppSettings
 import com.bunch.data.ChatItem
 import com.bunch.data.DeviceEntry
 import com.bunch.data.PersonInfo
 
 /** Everything the UI needs to render the signed-in account's Workspace. */
+@Serializable
 data class WorkspaceSnapshot(
     val meId: String,
     val meName: String,

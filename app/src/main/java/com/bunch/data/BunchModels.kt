@@ -1,5 +1,7 @@
 package com.bunch.data
 
+import kotlinx.serialization.Serializable
+
 import androidx.compose.runtime.Immutable
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -8,12 +10,14 @@ import java.util.UUID
 
 const val DELETED_MESSAGE_TEXT = "This message was deleted"
 
+@Serializable
 enum class MsgStatus { PENDING, SENT, DELIVERED, READ }
 
 enum class MainTab { CHATS, GROUPS, SETTINGS, PROFILE, FAVOURITES }
 
 enum class PreviewMode { NORMAL, LOADING, ERROR, EMPTY }
 
+@Serializable
 @Immutable
 data class FileAttachment(
     val size: String,
@@ -24,6 +28,7 @@ data class FileAttachment(
     val isVideo: Boolean = false,
 )
 
+@Serializable
 @Immutable
 data class PollOption(
     val id: String = UUID.randomUUID().toString(),
@@ -31,6 +36,7 @@ data class PollOption(
     val voters: List<String> = emptyList(),
 )
 
+@Serializable
 @Immutable
 data class PollData(
     val question: String,
@@ -40,6 +46,7 @@ data class PollData(
     val allowMultiple: Boolean = false,
 )
 
+@Serializable
 @Immutable
 data class SharedContactData(
     val name: String,
@@ -65,6 +72,7 @@ data class RecentFileEntry(
 // No @Immutable: ChatMessage is a lazy-layout item model with nested poll/reaction
 // collections. Under Strong Skipping Mode, reference equality (===) avoids O(N)
 // structural comparisons of full message bodies while scrolling.
+@Serializable
 data class ChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val dateHeader: String? = null,
@@ -88,6 +96,7 @@ data class ChatMessage(
     val createdAt: String = "",
 )
 
+@Serializable
 @Immutable
 data class GroupMember(
     val name: String,
@@ -97,6 +106,7 @@ data class GroupMember(
 // No @Immutable: ChatItem carries the entire chat history (List<ChatMessage>) and
 // feeds MainShellScreen's LazyColumn. @Immutable would force recursive O(N)
 // .equals() over every message on each recomposition pass during scrolling.
+@Serializable
 data class ChatItem(
     val id: String,
     val name: String,
@@ -123,6 +133,7 @@ data class ChatItem(
     val loadingOlderHistory: Boolean = false,
 )
 
+@Serializable
 @Immutable
 data class PersonInfo(
     val bio: String = "",
@@ -130,6 +141,7 @@ data class PersonInfo(
     val phone: String = "",
 )
 
+@Serializable
 @Immutable
 data class DeviceEntry(
     val name: String,
@@ -144,6 +156,7 @@ data class CountryCode(
     val dial: String,
 )
 
+@Serializable
 @Immutable
 data class AppSettings(
     val enterSends: Boolean = true,

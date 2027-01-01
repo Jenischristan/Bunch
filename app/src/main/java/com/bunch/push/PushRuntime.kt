@@ -9,8 +9,8 @@ import com.bunch.data.BunchLocalStore
 internal data class PushRuntimeState(
     val mutedChatIds: Set<String> = emptySet(),
     val notificationsEnabled: Boolean = true,
-    val activeChatId: String? = null,
     val systemNotificationsEnabled: Boolean = true,
+    val appInForeground: Boolean = false,
 )
 
 /** In-memory bridge between the UI process and the FCM service, seeded from local prefs. */
@@ -20,7 +20,7 @@ internal object PushRuntime {
     @Volatile
     private var notificationsEnabled: Boolean = true
     @Volatile
-    private var activeChatId: String? = null
+    private var appInForeground: Boolean = false
     @Volatile
     private var initialized = false
 
@@ -35,11 +35,14 @@ internal object PushRuntime {
         }
     }
 
-    fun update(mutedChatIds: Set<String>, notificationsEnabled: Boolean, activeChatId: String?) {
+    fun update(mutedChatIds: Set<String>, notificationsEnabled: Boolean) {
         this.mutedChatIds = mutedChatIds
         this.notificationsEnabled = notificationsEnabled
-        this.activeChatId = activeChatId
         initialized = true
+    }
+
+    fun setAppInForeground(foreground: Boolean) {
+        appInForeground = foreground
     }
 
     fun snapshot(context: Context? = null): PushRuntimeState {
@@ -47,8 +50,8 @@ internal object PushRuntime {
         return PushRuntimeState(
             mutedChatIds = mutedChatIds,
             notificationsEnabled = notificationsEnabled,
-            activeChatId = activeChatId,
             systemNotificationsEnabled = context?.let { PushNotifierHolder.get(it).areNotificationsEnabled() } ?: true,
+            appInForeground = appInForeground,
         )
     }
 }

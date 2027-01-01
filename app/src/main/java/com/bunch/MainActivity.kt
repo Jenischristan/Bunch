@@ -1,6 +1,7 @@
 package com.bunch
 
 import android.Manifest
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
@@ -54,6 +55,18 @@ internal class InsetsAppearance {
 }
 
 class MainActivity : ComponentActivity() {
+    private var pendingPushChatId by mutableStateOf<String?>(null)
+
+    private fun readPushChatId(intent: Intent?): String? =
+        intent?.getStringExtra(PUSH_CHAT_ID_EXTRA)
+            ?: intent?.data?.takeIf { it.scheme == "bunch" }?.getQueryParameter(PUSH_CHAT_ID_EXTRA)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingPushChatId = readPushChatId(intent)
+    }
+
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { PushPermissionState.refresh(this) }
@@ -68,8 +81,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val pushChatId = intent?.getStringExtra(PUSH_CHAT_ID_EXTRA)
-            ?: intent?.data?.takeIf { it.scheme == "bunch" }?.getQueryParameter(PUSH_CHAT_ID_EXTRA)
+        pendingPushChatId = readPushChatId(intent)
         Coil.setImageLoader(
             ImageLoader.Builder(this)
                 .components {
@@ -108,7 +120,13 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 PushNotifierHolder.get(localContext).ensureChannel()
                 PushPermissionState.refresh(localContext)
-                if (pushChatId != null) vm.openChatFromNotification(pushChatId)
+            }
+            LaunchedEffect(pendingPushChatId, state.showSplash, state.showOnboarding, state.appLockMode) {
+                val chatId = pendingPushChatId
+                if (chatId != null && !state.showSplash && !state.showOnboarding && state.appLockMode == null) {
+                    pendingPushChatId = null
+                    vm.openChatFromNotification(chatId)
+                }
             }
             LaunchedEffect(state.showSplash, state.showOnboarding) {
                 if (!state.showSplash && !state.showOnboarding && !localStore.loadNotificationPromptShown()) {

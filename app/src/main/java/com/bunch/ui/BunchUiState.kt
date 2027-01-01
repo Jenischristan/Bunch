@@ -67,6 +67,7 @@ data class BunchUiState(
     val showMainMenu: Boolean = false,
     val selectedChatRowId: String? = null,
     val backendError: String? = null,
+    val isOffline: Boolean = false,
 
     val meName: String = "",
     val meFirst: String = "",

@@ -317,4 +317,11 @@ class WorkspaceReconcilerTest {
         val signedOut = reconciler.reconcile(state, WorkspaceEvent.SignedOut)
         assertEquals(WorkspaceState(), signedOut.state)
     }
+
+    @Test
+    fun `signing out preserves seen support messages so re-login does not re-flag old Bunch chats`() {
+        val state = WorkspaceState(seenSupportMessageIds = setOf("old-support-1", "old-support-2"))
+        val signedOut = reconciler.reconcile(state, WorkspaceEvent.SignedOut).state
+        assertEquals(setOf("old-support-1", "old-support-2"), signedOut.seenSupportMessageIds)
+    }
 }

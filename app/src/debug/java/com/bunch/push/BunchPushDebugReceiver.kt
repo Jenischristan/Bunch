@@ -30,12 +30,13 @@ class BunchPushDebugReceiver : BroadcastReceiver() {
         val state = PushRuntime.snapshot(context)
         val notifier = PushNotifierHolder.get(context)
         notifier.ensureChannel()
+        android.util.Log.d("BunchPushDebug", "appInForeground=${state.appInForeground} chatId=${push.chatId}")
         if (PushPolicy.shouldNotify(
                 message = push,
                 notificationsEnabled = state.notificationsEnabled,
                 mutedChatIds = state.mutedChatIds,
-                activeChatId = state.activeChatId,
                 systemNotificationsEnabled = state.systemNotificationsEnabled,
+                appInForeground = state.appInForeground,
             )
         ) {
             notifier.show(push)

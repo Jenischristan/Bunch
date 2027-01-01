@@ -147,7 +147,7 @@ internal fun ChatTopBar(
                             chat.isSupport -> "Support"
                             chat.isGroup -> "${chat.members.size} members"
                             chat.isOnline -> "Online"
-                            chat.lastSeen != null -> "Last seen ${BunchFormatting.formatTime12(chat.lastSeen!!)}"
+                            chat.lastSeen != null -> "Last seen ${BunchFormatting.formatTime12(chat.lastSeen)}"
                             else -> "Offline"
                         },
                         color = Color.White.copy(alpha = 0.85f),

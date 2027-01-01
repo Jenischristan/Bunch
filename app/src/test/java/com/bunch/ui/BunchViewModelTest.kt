@@ -239,7 +239,7 @@ class BunchViewModelTest {
         val incoming = com.bunch.workspace.WorkspaceEvent.IncomingMessage(
             chatId = chat.id,
             message = ChatMessage(
-                id = java.util.UUID.randomUUID().toString(),
+                id = UUID.randomUUID().toString(),
                 sender = "Grace Hopper",
                 text = "Instant realtime message",
                 time = "12:00",
@@ -528,7 +528,7 @@ class BunchViewModelTest {
         backend.signOut()
         backend.signIn("+91 90000 00040", "password123")
         backend.sendMessage(
-            ChatMessage(id = java.util.UUID.randomUUID().toString(), isMe = true, text = "From Grace", time = "12:00", status = MsgStatus.SENT),
+            ChatMessage(id = UUID.randomUUID().toString(), isMe = true, text = "From Grace", time = "12:00", status = MsgStatus.SENT),
             chatId,
         )
         backend.signOut()
@@ -810,6 +810,7 @@ class BunchViewModelTest {
             override fun isPermissionGranted(): Boolean = true
         }
         com.bunch.push.PushNotifierHolder.override = notifier
+        com.bunch.push.PushRuntime.setAppInForeground(false)
         try {
             fun incoming(chatId: String) = com.bunch.workspace.WorkspaceEvent.IncomingMessage(
                 chatId = chatId,
@@ -835,7 +836,13 @@ class BunchViewModelTest {
             flush()
             vm.dispatch(incoming(groupId))
             assertEquals(listOf(directId, groupId), notifier.shown.map { it.chatId })
+
+            // In-app messages never notify while Bunch is in the foreground.
+            com.bunch.push.PushRuntime.setAppInForeground(true)
+            vm.dispatch(incoming(directId))
+            assertEquals(listOf(directId, groupId), notifier.shown.map { it.chatId })
         } finally {
+            com.bunch.push.PushRuntime.setAppInForeground(false)
             com.bunch.push.PushNotifierHolder.override = null
         }
     }
@@ -855,7 +862,7 @@ class BunchViewModelTest {
         val initial = vm.state.value.chats.single { it.id == chatId }
         assertEquals(50, initial.history!!.size)
         assertEquals("Message 120", initial.lastMessage)
-        assertEquals("Message 71", initial.history!!.first().text)
+        assertEquals("Message 71", initial.history.first().text)
         assertTrue(initial.hasMoreHistory)
 
         var guard = 0
@@ -980,6 +987,57 @@ class BunchViewModelTest {
         flush()
         vm.finishRecoveryCodeStep()
         flush()
+    }
+
+    @Test
+    fun `shows cached chats on startup without a reachable backend`() {
+        val store = com.bunch.data.BunchLocalStore(context)
+        val cached = com.bunch.workspace.WorkspaceSnapshot(
+            meId = "cached-user",
+            meName = "Ada Lovelace",
+            meFirst = "Ada",
+            meLast = "Lovelace",
+            meDob = "",
+            mePhone = "",
+            mePhoto = null,
+            chats = listOf(
+                com.bunch.data.ChatItem(
+                    id = "cached-chat",
+                    name = "Grace Hopper",
+                    lastMessage = "Saved offline",
+                    lastTime = "12:30",
+                    history = listOf(
+                        com.bunch.data.ChatMessage(
+                            id = "m1",
+                            text = "Saved offline",
+                            time = "12:30",
+                            status = MsgStatus.READ,
+                        ),
+                    ),
+                ),
+            ),
+            personInfo = emptyMap(),
+            usernames = emptyMap(),
+            picsMap = emptyMap(),
+            baseContacts = emptyList(),
+            extraContacts = emptyList(),
+            blockedNames = emptySet(),
+            devices = emptyList(),
+            deviceKeys = emptyMap(),
+            settings = com.bunch.data.AppSettings(),
+            nameToUserId = emptyMap(),
+            userIdToName = emptyMap(),
+            chatDirectOtherId = emptyMap(),
+        )
+        store.saveCachedWorkspace("cached-user", com.bunch.data.WorkspaceCache.encode(cached, emptyList()))
+        try {
+            val offlineVm = BunchViewModel(context.applicationContext as android.app.Application, backend)
+            assertEquals("cached-chat", offlineVm.state.value.chats.single().id)
+            assertEquals("Saved offline", offlineVm.state.value.chats.single().history!!.single().text)
+            assertFalse(offlineVm.state.value.showSplash)
+        } finally {
+            store.clearCachedWorkspace()
+        }
     }
 
     private fun sha256(input: String): String {

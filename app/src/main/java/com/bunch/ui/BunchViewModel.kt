@@ -22,6 +22,7 @@ import com.bunch.data.PreviewMode
 import com.bunch.data.RecentFileEntry
 import com.bunch.data.SharedContactData
 import com.bunch.data.SheetAction
+import com.bunch.data.WorkspaceCache
 import com.bunch.data.remote.SupabaseClientProvider
 import com.bunch.push.PushMessage
 import com.bunch.push.PushNotifierHolder
@@ -145,10 +146,19 @@ class BunchViewModel(
         viewModelScope.launch {
             _state.collect { s ->
                 val muted = s.chats.filter { it.isMuted }.map { it.id }.toSet()
-                PushRuntime.update(muted, s.settings.notifications, s.activeChatId)
+                PushRuntime.update(muted, s.settings.notifications)
                 if (muted != store.loadMutedChatIds()) store.saveMutedChatIds(muted)
                 if (s.settings.notifications != store.loadNotificationsEnabled()) {
                     store.saveNotificationsEnabled(s.settings.notifications)
+                }
+            }
+        }
+        // Show the last saved Workspace immediately, even when the server is offline.
+        store.loadCachedWorkspaceUserId()?.let { cachedUserId ->
+            store.loadCachedWorkspace(cachedUserId)?.let { raw ->
+                WorkspaceCache.decode(raw)?.let { cached ->
+                    applyRemoteWorkspace(cached.snapshot)
+                    dispatch(WorkspaceEvent.SupportHistoryLoaded(cached.supportHistory, null))
                 }
             }
         }
@@ -168,10 +178,10 @@ class BunchViewModel(
     internal fun drainPendingPushChat() {
         val chatId = pendingPushChatId ?: return
         val s = _state.value
-        if (s.showSplash || s.showOnboarding || s.appLockMode != null) return
+        if (s.appLockMode != null) return
         if (chatId != SUPPORT_CHAT_ID && s.chats.none { it.id == chatId }) return
         pendingPushChatId = null
-        openChat(chatId)
+        if (chatId == SUPPORT_CHAT_ID) openSupportChat() else openChat(chatId)
     }
 
     fun finishSplash() {
@@ -205,6 +215,7 @@ class BunchViewModel(
                             val result = gw.syncWorkspace(deviceKey)
                             applyRemoteWorkspace(result.snapshot)
                             dispatch(WorkspaceEvent.SupportHistoryLoaded(result.supportHistory, _state.value.activeChatId))
+                            persistWorkspaceCache(result.snapshot, result.supportHistory)
                             finishAuth(lockImmediately = _state.value.appLockEnabled)
                             startRemoteSync()
                             startPresenceHeartbeat()
@@ -214,15 +225,17 @@ class BunchViewModel(
                             if (attempt < 2) delay(500L * (attempt + 1))
                         }
                     }
+                    val hasCachedChats = _state.value.chats.isNotEmpty()
                     updateUiState {
                         it.copy(
                             showSplash = false,
                             showOnboarding = false,
-                            previewMode = PreviewMode.ERROR,
+                            previewMode = if (hasCachedChats) PreviewMode.NORMAL else PreviewMode.ERROR,
+                            isOffline = true,
                             backendError = "Can’t reach the backend: ${lastError?.message?.take(80) ?: "connection error"}",
                         )
                     }
-                    showToast("Can’t reach the backend")
+                    showToast("Offline — showing saved chats")
                     return@launch
                 }
                 updateUiState {
@@ -238,15 +251,17 @@ class BunchViewModel(
             } catch (e: Exception) {
                 // If a persisted session still exists, keep the user signed in and let them retry.
                 if (gw.currentUserId() != null) {
+                    val hasCachedChats = _state.value.chats.isNotEmpty()
                     updateUiState {
                         it.copy(
                             showSplash = false,
                             showOnboarding = false,
-                            previewMode = PreviewMode.ERROR,
+                            previewMode = if (hasCachedChats) PreviewMode.NORMAL else PreviewMode.ERROR,
+                            isOffline = true,
                             backendError = "Can’t reach the backend: ${e.message?.take(80) ?: "connection error"}",
                         )
                     }
-                    showToast("Can’t reach the backend")
+                    showToast("Offline — showing saved chats")
                 } else {
                     updateUiState {
                         it.copy(
@@ -275,7 +290,7 @@ class BunchViewModel(
         val effects = synchronized(stateLock) {
             val result = reconciler.reconcile(workspace, event)
             workspace = result.state
-            if (event is WorkspaceEvent.SupportHistoryLoaded) {
+            if (event is WorkspaceEvent.SupportHistoryLoaded && workspace.seenSupportMessageIds.isNotEmpty()) {
                 store.saveSeenSupportMessageIds(workspace.seenSupportMessageIds)
             }
             val w = workspace
@@ -322,6 +337,15 @@ class BunchViewModel(
     internal fun applySync(result: WorkspaceSyncResult) {
         applyRemoteWorkspace(result.snapshot)
         dispatch(WorkspaceEvent.SupportHistoryLoaded(result.supportHistory, _state.value.activeChatId))
+        persistWorkspaceCache(result.snapshot, result.supportHistory)
+    }
+
+    private fun persistWorkspaceCache(snapshot: WorkspaceSnapshot, supportHistory: List<ChatMessage>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                store.saveCachedWorkspace(snapshot.meId, WorkspaceCache.encode(snapshot, supportHistory))
+            }
+        }
     }
 
     /** Realtime fallback so messages notify while the app is running, even before FCM is configured. */
@@ -343,8 +367,8 @@ class BunchViewModel(
                 message = push,
                 notificationsEnabled = s.settings.notifications,
                 mutedChatIds = s.chats.filter { it.isMuted }.map { it.id }.toSet(),
-                activeChatId = s.activeChatId,
                 systemNotificationsEnabled = notifier.areNotificationsEnabled(),
+                appInForeground = PushRuntime.snapshot().appInForeground,
             )
         ) {
             runCatching { notifier.show(push) }
@@ -369,8 +393,9 @@ class BunchViewModel(
                 showSplash = false,
                 // Don't dismiss the initial recovery-code screen when a background
                 // refresh finishes during sign-up.
-                showOnboarding = if (s.showOnboarding && s.onboardingStep == OnboardingStep.CODE) true else false,
+                showOnboarding = s.showOnboarding && s.onboardingStep == OnboardingStep.CODE,
                 previewMode = PreviewMode.NORMAL,
+                isOffline = false,
                 backendError = null,
             )
         }
@@ -423,11 +448,13 @@ class BunchViewModel(
     /** Called when the server has revoked this device's session (e.g. device removed). */
     internal fun handleRemoteSignOut() {
         stopRemoteSync()
+        store.clearCachedWorkspace()
         dispatch(WorkspaceEvent.SignedOut)
         updateUiState {
             it.copy(
                 showSplash = false,
                 showOnboarding = true,
+                isOffline = false,
                 onboardingStep = OnboardingStep.WELCOME,
                 onboardingHistory = emptyList(),
                 chats = emptyList(),

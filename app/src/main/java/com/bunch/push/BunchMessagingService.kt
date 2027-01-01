@@ -43,8 +43,8 @@ class BunchMessagingService : FirebaseMessagingService() {
                 message = push,
                 notificationsEnabled = state.notificationsEnabled,
                 mutedChatIds = state.mutedChatIds,
-                activeChatId = state.activeChatId,
                 systemNotificationsEnabled = state.systemNotificationsEnabled,
+                appInForeground = state.appInForeground,
             )
         ) {
             notifier.show(push)

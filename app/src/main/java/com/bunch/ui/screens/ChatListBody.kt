@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -60,6 +61,26 @@ internal fun ChatListBody(
 ) {
     val colors = BunchTheme.colors
     val haptics = LocalHapticFeedback.current
+
+    if (state.isOffline) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.fill)
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                "Offline — showing saved chats",
+                fontSize = 12.sp,
+                color = colors.ink,
+            )
+            TextButton(onClick = { vm.retryLoadChats() }) {
+                Text("Retry", fontSize = 12.sp, color = colors.hot)
+            }
+        }
+    }
 
     when (state.previewMode) {
         PreviewMode.LOADING -> {
