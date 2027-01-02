@@ -18,6 +18,7 @@ local.properties
 debug.keystore
 .android-preview/
 .agents/
+.sakana/
 app/google-services.json
 gradle/gradle-daemon-jvm.properties
 .idea/deviceManager.xml
