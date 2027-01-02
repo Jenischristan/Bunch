@@ -1,7 +1,7 @@
 package com.bunch.ui.screens
 
+import androidx.core.net.toUri
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -124,7 +124,7 @@ fun ChatScreen(
     fun openSavedFile(uriStr: String, mimeType: String?) {
         try {
             val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(Uri.parse(uriStr), mimeType?.takeIf { it.isNotBlank() && it != "*/*" } ?: "*/*")
+                setDataAndType(uriStr.toUri(), mimeType?.takeIf { it.isNotBlank() && it != "*/*" } ?: "*/*")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(viewIntent)
@@ -419,7 +419,8 @@ fun ChatScreen(
                                 showPickerProvider = {
                                     state.selectedMessageId == msg.id && !msg.isDeleted && !msg.isSystem
                                 },
-                                isFirstVisible = listPos == 0 || listPos <= listState.firstVisibleItemIndex + 1,
+                                // Read scroll state only when a reaction picker opens, not on every scroll frame.
+                                isFirstVisibleProvider = { listPos == 0 || listPos <= listState.firstVisibleItemIndex + 1 },
                                 animateEntrance = msg.id == state.lastSentMessageId,
                                 searchQuery = q,
                                 fontScale = state.settings.fontScale,
@@ -755,8 +756,8 @@ fun ChatScreen(
                         openSavedFile(savedUri, "image/*")
                     } else {
                         try {
-                            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply {
-                                setDataAndType(Uri.parse(uriStr), "image/*")
+                            val viewIntent = Intent(Intent.ACTION_VIEW, uriStr.toUri()).apply {
+                                setDataAndType(uriStr.toUri(), "image/*")
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
                             context.startActivity(viewIntent)

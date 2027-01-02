@@ -1,7 +1,7 @@
 package com.bunch.ui.screens
 
+import androidx.core.net.toUri
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -170,7 +170,7 @@ fun ProfileScreen(
                                                     else {
                                                         try {
                                                             context.startActivity(
-                                                                Intent(Intent.ACTION_VIEW, Uri.parse(uriStr))
+                                                                Intent(Intent.ACTION_VIEW, uriStr.toUri())
                                                                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                                             )
                                                         } catch (_: Exception) {
@@ -197,7 +197,7 @@ fun ProfileScreen(
                                                 label = u,
                                                 onClick = {
                                                     try {
-                                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)))
+                                                        context.startActivity(Intent(Intent.ACTION_VIEW, u.toUri()))
                                                     } catch (_: Exception) {
                                                         vm.copyToClipboard(u, "Copied")
                                                     }
@@ -477,7 +477,7 @@ fun ProfileScreen(
                                         else {
                                             try {
                                                 context.startActivity(
-                                                    Intent(Intent.ACTION_VIEW, Uri.parse(uriStr))
+                                                    Intent(Intent.ACTION_VIEW, uriStr.toUri())
                                                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                                 )
                                             } catch (_: Exception) {
@@ -495,7 +495,7 @@ fun ProfileScreen(
                                     onItemClick = { idx ->
                                         val u = links[idx]
                                         try {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)))
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, u.toUri()))
                                         } catch (_: Exception) {
                                             vm.copyToClipboard(u, "Copied")
                                         }

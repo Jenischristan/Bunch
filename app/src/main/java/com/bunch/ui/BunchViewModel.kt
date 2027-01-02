@@ -1,5 +1,6 @@
 package com.bunch.ui
 
+import androidx.core.net.toUri
 import android.app.Application
 import android.content.Context
 import android.util.Log
@@ -42,6 +43,7 @@ import com.bunch.workspace.WorkspaceSnapshot
 import com.bunch.workspace.WorkspaceState
 import com.bunch.workspace.WorkspaceSyncResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +55,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -78,7 +81,13 @@ class BunchViewModel(
     internal var sendQueueJob: Job? = null
     internal var pendingPasswordPlain: String? = null
     internal val remoteAttachmentBytes: MutableMap<String, ByteArray> = mutableMapOf()
+    /** messageId -> staged file path for outgoing attachments uploaded without holding them in heap. */
+    internal val remoteAttachmentPaths: MutableMap<String, String> = mutableMapOf()
+    /** messageId -> completion of the background copy that stages an outgoing attachment. */
+    internal val pendingAttachmentStaging: MutableMap<String, CompletableDeferred<Boolean>> = mutableMapOf()
     private val stateLock = Any()
+    private var lastSavedMutedIds: Set<String>? = null
+    private var lastSavedNotifications: Boolean? = null
 
     /**
      * Single writer for UI state and the reconciler's Workspace projection.
@@ -151,12 +160,19 @@ class BunchViewModel(
 
     init {
         PushRuntime.init(getApplication())
+        // Cache the last persisted values so every toast/scroll state emission does not hit disk.
+        lastSavedMutedIds = store.loadMutedChatIds()
+        lastSavedNotifications = store.loadNotificationsEnabled()
         viewModelScope.launch {
             _state.collect { s ->
                 val muted = s.chats.filter { it.isMuted }.map { it.id }.toSet()
                 PushRuntime.update(muted, s.settings.notifications)
-                if (muted != store.loadMutedChatIds()) store.saveMutedChatIds(muted)
-                if (s.settings.notifications != store.loadNotificationsEnabled()) {
+                if (muted != lastSavedMutedIds) {
+                    lastSavedMutedIds = muted
+                    store.saveMutedChatIds(muted)
+                }
+                if (s.settings.notifications != lastSavedNotifications) {
+                    lastSavedNotifications = s.settings.notifications
                     store.saveNotificationsEnabled(s.settings.notifications)
                 }
             }
@@ -457,6 +473,9 @@ class BunchViewModel(
         sendQueueJob = viewModelScope.launch {
             while (isActive && remoteSessionActive && workspace.pendingSends.isNotEmpty()) {
                 val next = workspace.pendingSends.first()
+                // A large attachment is staged on IO before it can be streamed to Storage.
+                val staging = next.attachmentFilePath?.let { pendingAttachmentStaging[next.message.id] }
+                if (staging != null && !staging.isCompleted && staging.await() != true) break
                 val sent = try {
                     runCatching { repo.awaitSession() }
                     val action = if (next.isSupport) {
@@ -465,10 +484,21 @@ class BunchViewModel(
                             "support",
                         )
                     } else {
-                        WorkspaceCommand.MessageAction.Send(next.message, next.chatId, next.attachmentBytes, next.nameToUserId)
+                        WorkspaceCommand.MessageAction.Send(
+                            message = next.message,
+                            chatId = next.chatId,
+                            attachmentBytes = next.attachmentBytes,
+                            nameToUserId = next.nameToUserId,
+                            attachmentFilePath = next.attachmentFilePath,
+                        )
                     }
                     repo.submit(WorkspaceCommand.ManageMessage(action))
                     remoteAttachmentBytes.remove(next.message.id)
+                    pendingAttachmentStaging.remove(next.message.id)
+                    val stagedPath = remoteAttachmentPaths.remove(next.message.id)
+                    if (stagedPath != null) {
+                        withContext(Dispatchers.IO) { runCatching { File(stagedPath).delete() } }
+                    }
                     dispatch(WorkspaceEvent.SendSettled(next.chatId, next.message.id, MsgStatus.SENT))
                     if (next.isSupport) refreshSupportThread() else scheduleRemoteRefresh()
                     true
@@ -554,8 +584,8 @@ class BunchViewModel(
             gw.submit(WorkspaceCommand.ManageAccount(WorkspaceCommand.AccountAction.UpdatePresence(true, deviceKey)))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (_: Exception) {
-            goOffline()
+        } catch (e: Exception) {
+            goOffline("Can’t reach the backend: ${e.message?.take(80) ?: "connection error"}")
         }
     }
 
@@ -571,6 +601,13 @@ class BunchViewModel(
         sendQueueJob = null
         dispatch(WorkspaceEvent.QueueCleared)
         remoteAttachmentBytes.clear()
+        pendingAttachmentStaging.values.forEach { it.cancel() }
+        pendingAttachmentStaging.clear()
+        val stagedPaths = remoteAttachmentPaths.values.toList()
+        remoteAttachmentPaths.clear()
+        viewModelScope.launch(Dispatchers.IO) {
+            stagedPaths.forEach { runCatching { File(it).delete() } }
+        }
         _downloads.value = emptyMap()
     }
 
@@ -622,11 +659,14 @@ class BunchViewModel(
             val result = gw.syncWorkspace(deviceKey)
             applyRemoteWorkspace(result.snapshot)
             dispatch(WorkspaceEvent.SupportHistoryLoaded(result.supportHistory, _state.value.activeChatId))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Cancellation is a lifecycle event (sign-out or a rescheduled refresh), not an outage.
+            throw e
         } catch (e: Exception) {
             // Keep the last known UI state when the connection drops, but stop pretending
             // the accounts in it are still online: presence is server-owned.
             Log.w("BunchViewModel", "Workspace refresh failed", e)
-            goOffline()
+            goOffline("Can’t reach the backend: ${e.message?.take(80) ?: "connection error"}")
         }
     }
 
@@ -637,6 +677,7 @@ class BunchViewModel(
      */
     internal fun goOffline(errorMessage: String? = null) {
         val wasOffline = _state.value.isOffline
+        val hasCachedChats = _state.value.chats.isNotEmpty()
         updateUiState { s ->
             val chats = if (s.chats.any { it.isOnline }) {
                 s.chats.map { if (it.isOnline) it.copy(isOnline = false) else it }
@@ -647,7 +688,9 @@ class BunchViewModel(
                 backendError = errorMessage ?: s.backendError,
             )
         }
-        if (!wasOffline) showToast("Offline — showing saved chats")
+        if (!wasOffline) {
+            showToast(if (hasCachedChats) "Offline — showing saved chats" else "Can’t reach the backend")
+        }
     }
 
     internal suspend fun refreshSupportThread() {
@@ -711,7 +754,7 @@ class BunchViewModel(
     internal fun readUriBytes(uriString: String?): ByteArray? {
         if (uriString.isNullOrBlank()) return null
         return try {
-            val uri = Uri.parse(uriString)
+            val uri = uriString.toUri()
             getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
         } catch (_: Exception) {
             null
@@ -726,7 +769,7 @@ class BunchViewModel(
         val repo = gateway ?: return null
         val bytes = readUriBytes(photoUri) ?: return null
         val mime = try {
-            getApplication<Application>().contentResolver.getType(Uri.parse(photoUri)) ?: "image/jpeg"
+            getApplication<Application>().contentResolver.getType(photoUri.toUri()) ?: "image/jpeg"
         } catch (_: Exception) {
             "image/jpeg"
         }

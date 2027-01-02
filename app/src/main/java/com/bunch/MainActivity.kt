@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
+import androidx.core.graphics.createBitmap
 import androidx.core.view.WindowCompat
 import coil.Coil
 import coil.ImageLoader
@@ -194,7 +195,7 @@ class MainActivity : ComponentActivity() {
                             view.getLocationInWindow(loc)
                             val rect = Rect(loc[0], loc[1], loc[0] + view.width, loc[1] + view.height)
                             val bmp = try {
-                                Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                                createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
                             } catch (_: Throwable) {
                                 null
                             }

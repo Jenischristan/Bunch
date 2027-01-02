@@ -31,7 +31,10 @@ import io.github.jan.supabase.realtime.RealtimeChannel
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.postgresChangeFlow
 import io.github.jan.supabase.realtime.realtime
+import io.github.jan.supabase.storage.UploadData
 import io.github.jan.supabase.storage.storage
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.streams.asInput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -50,6 +53,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import java.io.File
 import java.util.UUID
 import java.time.Instant
 import java.net.URI
@@ -234,6 +238,8 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
                 // The session was revoked on the server (e.g. removed from Manage devices).
                 runCatching { client.auth.clearSession() }
                 runCatching { client.realtime.disconnect() }
+                ATTACHMENT_URL_CACHE.clear()
+                AVATAR_URL_CACHE.clear()
                 false
             } else {
                 // Server is unreachable or transiently failing: keep the local session
@@ -293,6 +299,8 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
         // goes offline immediately instead of waiting for the staleness window.
         runCatching { updatePresence(false) }
         lastSupportHistory = null
+        ATTACHMENT_URL_CACHE.clear()
+        AVATAR_URL_CACHE.clear()
         try {
             client.auth.signOut()
         } catch (_: Exception) {
@@ -513,80 +521,81 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
         }
     }
 
-    /** Refresh signed URLs for every stored attachment; persisted URLs eventually expire. */
-    private suspend fun hydrateAttachmentUrls(messages: List<MessageDto>): List<MessageDto> {
-        val paths = messages.mapNotNull { m -> RemoteJson.storagePath(m.file) }.distinct()
-        val urlByPath = if (paths.isNotEmpty()) {
-            buildMap {
-                paths.chunked(50).forEach { chunk ->
-                    try {
-                        client.storage[ATTACHMENT_BUCKET]
-                            .createSignedUrls((30 * 24 * 3600).seconds, chunk)
-                            .forEach { put(it.path, it.signedURL) }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w("SupabaseWorkspace", "Failed to sign attachment URLs chunk", e)
-                    }
-                }
+    /** Signs only paths whose cached URL is missing or close to expiry. */
+    private suspend fun signFreshPaths(
+        paths: List<String>,
+        bucket: String,
+        cache: SignedUrlCache,
+        ttlSeconds: Int,
+        label: String,
+    ) {
+        if (paths.isEmpty()) return
+        cache.syncOwner(currentUserId())
+        val missing = paths.filter { cache.freshUrl(it) == null }.distinct()
+        missing.chunked(50).forEach { chunk ->
+            try {
+                client.storage[bucket]
+                    .createSignedUrls(ttlSeconds.seconds, chunk)
+                    .forEach { cache.remember(it.path, it.signedURL) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("SupabaseWorkspace", "Failed to sign $label URLs chunk", e)
             }
-        } else emptyMap()
+        }
+    }
+
+    /** Refresh signed URLs for stored attachments as their 30-day links approach expiry. */
+    private suspend fun hydrateAttachmentUrls(messages: List<MessageDto>): List<MessageDto> {
+        val paths = messages.mapNotNull { m -> RemoteJson.storagePath(m.file) }
+        if (paths.isEmpty()) return messages
+        signFreshPaths(paths, ATTACHMENT_BUCKET, ATTACHMENT_URL_CACHE, 30 * 24 * 3600, "attachment")
         return messages.map { m ->
             val p = RemoteJson.storagePath(m.file)
-            val url = p?.let { urlByPath[it] }
+            val url = p?.let { ATTACHMENT_URL_CACHE.freshUrl(it) ?: ATTACHMENT_URL_CACHE.anyUrl(it) }
+                ?: RemoteJson.decodeFile(m.file)?.uriString
             if (url != null) m.copy(file = RemoteJson.withSignedUrl(m.file, url)) else m
         }
     }
 
     /** Sign permitted avatar objects; private storage RLS is the authority for access. */
     private suspend fun hydrateProfileAvatars(profiles: List<ProfileDto>): List<ProfileDto> {
-        val paths = profiles.mapNotNull { avatarStoragePath(it.avatar_url) }.distinct()
-        val signedByPath = if (paths.isNotEmpty()) {
-            buildMap {
-                paths.chunked(50).forEach { chunk ->
-                    try {
-                        client.storage[AVATAR_BUCKET]
-                            .createSignedUrls((10 * 60).seconds, chunk)
-                            .forEach { put(it.path, it.signedURL) }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w("SupabaseWorkspace", "Failed to sign avatar URLs chunk", e)
-                    }
-                }
-            }
-        } else emptyMap()
-
+        val paths = profiles.mapNotNull { avatarStoragePath(it.avatar_url) }
+        signFreshPaths(paths, AVATAR_BUCKET, AVATAR_URL_CACHE, 10 * 60, "avatar")
         return profiles.map { profile ->
             val path = avatarStoragePath(profile.avatar_url)
-            if (path != null) profile.copy(avatar_url = signedByPath[path]) else profile
+            val url = path?.let { AVATAR_URL_CACHE.freshUrl(it) ?: AVATAR_URL_CACHE.anyUrl(it) }
+            if (url != null) profile.copy(avatar_url = url) else profile
         }
     }
 
     private suspend fun signAvatarUrl(rawUrl: String?): String? {
         val path = avatarStoragePath(rawUrl) ?: return rawUrl
+        AVATAR_URL_CACHE.syncOwner(currentUserId())
+        AVATAR_URL_CACHE.freshUrl(path)?.let { return it }
         return try {
             client.storage[AVATAR_BUCKET]
                 .createSignedUrls((10 * 60).seconds, listOf(path))
                 .firstOrNull()?.signedURL
+                ?.also { AVATAR_URL_CACHE.remember(path, it) }
+                ?: AVATAR_URL_CACHE.anyUrl(path)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w("SupabaseWorkspace", "Failed to sign avatar URL", e)
-            null
+            AVATAR_URL_CACHE.anyUrl(path)
         }
     }
 
     /** Extract the object path from either the old public URL or a stored path. */
     private fun avatarStoragePath(rawUrl: String?): String? {
         val value = rawUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val uri = runCatching { URI(value) }.getOrNull()
-        if (uri?.scheme.isNullOrEmpty()) {
-            val path = uri?.path ?: value
+        val uri = runCatching { URI(value) }.getOrNull() ?: return null
+        if (uri.scheme.isNullOrEmpty()) {
+            val path = uri.path ?: value
             return path.trimStart('/').takeIf { '/' in it }
         }
-        val path = uri?.path
-        if (path == null) return null
+        val path = uri.path ?: return null
         val markers = listOf("/object/public/avatars/", "/object/sign/avatars/")
         val marker = markers.firstOrNull { it in path }
         return marker?.let { path.substringAfter(it).takeIf { objectPath -> objectPath.isNotBlank() } }
@@ -921,18 +930,31 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
         chatId: String,
         attachmentBytes: ByteArray? = null,
         nameToUserId: Map<String, String> = emptyMap(),
+        attachmentFilePath: String? = null,
     ) {
         var fileJson = RemoteJson.encodeFile(message.file)
-        if (attachmentBytes != null && message.file != null) {
+        val staged = attachmentFilePath?.let { File(it).takeIf { f -> f.isFile && f.length() > 0 } }
+        if ((staged != null || attachmentBytes != null) && message.file != null) {
             val meId = currentUserId() ?: error("Not signed in")
             val safeName = message.file.fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
             val path = "$chatId/$meId/${message.id}/$safeName"
-            client.storage[ATTACHMENT_BUCKET].upload(path, attachmentBytes) {
-                upsert = true
+            val channel = if (staged != null) {
+                ByteReadChannel(staged.inputStream().asInput())
+            } else {
+                ByteReadChannel(attachmentBytes!!)
+            }
+            val size = staged?.length() ?: attachmentBytes!!.size.toLong()
+            try {
+                client.storage[ATTACHMENT_BUCKET].upload(path, UploadData(channel, size)) {
+                    upsert = true
+                }
+            } finally {
+                channel.cancel(null)
             }
             val url = client.storage[ATTACHMENT_BUCKET]
                 .createSignedUrls((30 * 24 * 3600).seconds, listOf(path))
                 .firstOrNull()?.signedURL
+                ?.also { ATTACHMENT_URL_CACHE.remember(path, it) }
             fileJson = RemoteJson.withSignedUrl(RemoteJson.withStoragePath(fileJson, path), url)
         }
         client.postgrest["messages"].insert(

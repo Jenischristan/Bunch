@@ -170,8 +170,8 @@ internal fun buildDoodleTile(style: ChatDoodleStyle): List<DoodleItem> {
 @Composable
 fun ChatDoodleBackground(
     tint: Color,
-    styleLabel: String = "Classic Cats",
     modifier: Modifier = Modifier,
+    styleLabel: String = "Classic Cats",
 ) {
     val style = remember(styleLabel) { ChatDoodleStyle.fromLabel(styleLabel) }
     val tilePaths = remember(style) { buildDoodleTile(style) }

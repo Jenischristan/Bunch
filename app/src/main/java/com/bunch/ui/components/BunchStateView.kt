@@ -30,10 +30,10 @@ import com.bunch.ui.theme.HankenGrotesk
 fun BunchStateView(
     title: String,
     subtitle: String,
+    modifier: Modifier = Modifier,
     buttonLabel: String? = null,
     onButtonClick: (() -> Unit)? = null,
     catAnim: BunchCatAnim? = null,
-    modifier: Modifier = Modifier,
 ) {
     val colors = BunchTheme.colors
     Column(

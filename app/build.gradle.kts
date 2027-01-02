@@ -49,6 +49,7 @@ android {
     release {
       isCrunchPngs = false
       isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.getByName("release")
     }
@@ -77,6 +78,14 @@ android {
     unitTests {
       isIncludeAndroidResources = true
       all { test ->
+        // Robolectric calls System::load and its transitive protobuf uses sun.misc.Unsafe on JDK 24+.
+        // These flags acknowledge both instead of printing JVM deprecation noise on every test run.
+        if (JavaVersion.current() >= JavaVersion.VERSION_24) {
+          test.jvmArgs(
+            "--enable-native-access=ALL-UNNAMED",
+            "--sun-misc-unsafe-memory-access=allow",
+          )
+        }
         // Robolectric generates classes without location data unless this is set.
         test.extensions.configure<JacocoTaskExtension>("jacoco") {
           isIncludeNoLocationClasses = true

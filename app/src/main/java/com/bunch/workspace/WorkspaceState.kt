@@ -17,6 +17,8 @@ data class PendingSend(
     val attachmentBytes: ByteArray? = null,
     val nameToUserId: Map<String, String> = emptyMap(),
     val isSupport: Boolean = false,
+    /** Staged file path for large attachments streamed to Storage without loading them into heap. */
+    val attachmentFilePath: String? = null,
 )
 
 /** The signed-in account's Workspace projection, including reconciliation-only state. */

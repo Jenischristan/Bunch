@@ -17,6 +17,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -69,7 +70,7 @@ internal fun SettingsInfoSection(
             )
         }
         "about" -> {
-            var animIndex by remember { mutableStateOf(0) }
+            var animIndex by remember { mutableIntStateOf(0) }
             val anims = remember { BunchCatAnim.entries }
             val currentAnim = anims[animIndex % anims.size]
             Column(

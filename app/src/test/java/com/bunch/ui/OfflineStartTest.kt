@@ -7,10 +7,17 @@ import com.bunch.data.ChatMessage
 import com.bunch.data.MsgStatus
 import com.bunch.data.PreviewMode
 import com.bunch.fake.InMemoryWorkspaceAdapter
+import com.bunch.workspace.WorkspaceGateway
+import com.bunch.workspace.WorkspaceSyncResult
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -190,6 +197,34 @@ class OfflineStartTest {
         assertFalse("A signed-in account must not be asked to log in again", vm.state.value.showOnboarding)
         assertTrue(vm.state.value.isOffline)
         assertEquals(PreviewMode.ERROR, vm.state.value.previewMode)
+    }
+
+    @Test
+    fun `a cancelled workspace refresh never marks the app offline`() = runBlocking {
+        signInAndCache(otherOnline = true)
+        val gate = CompletableDeferred<Unit>()
+        val gated = GatedSyncGateway(backend, gate)
+        val vm = BunchViewModel(app, gated)
+        assertFalse(vm.state.value.isOffline)
+
+        val job = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+            vm.refreshRemoteWorkspace()
+        }
+        job.cancel()
+        runCatching { job.join() }
+
+        assertFalse("Cancellation is not a network outage", vm.state.value.isOffline)
+        assertNull(vm.state.value.toastMessage)
+    }
+
+    private class GatedSyncGateway(
+        private val delegate: InMemoryWorkspaceAdapter,
+        private val gate: CompletableDeferred<Unit>,
+    ) : WorkspaceGateway by delegate {
+        override suspend fun syncWorkspace(deviceKey: String?): WorkspaceSyncResult {
+            gate.await()
+            return delegate.syncWorkspace(deviceKey)
+        }
     }
 
     @Test

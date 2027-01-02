@@ -4,6 +4,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 
 
 
@@ -21,6 +22,9 @@ internal data class ThemeCoordinatesElement(
     override fun create() = ThemeCoordinatesNode(holder)
     override fun update(node: ThemeCoordinatesNode) {
         node.holder = holder
+    }
+    override fun InspectorInfo.inspectableProperties() {
+        name = "themeToggleCoordinates"
     }
 }
 

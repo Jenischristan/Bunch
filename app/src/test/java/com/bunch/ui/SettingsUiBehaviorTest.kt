@@ -1,11 +1,14 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
 package com.bunch.ui
 
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import android.app.Application
 import android.os.Looper
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -39,7 +42,7 @@ import java.util.concurrent.TimeUnit
 class SettingsUiBehaviorTest {
 
     @get:Rule
-    val composeRule = createComposeRule()
+    val composeRule = createComposeRule(effectContext = UnconfinedTestDispatcher())
 
     private val app: Application get() = ApplicationProvider.getApplicationContext()
     private lateinit var backend: InMemoryWorkspaceAdapter

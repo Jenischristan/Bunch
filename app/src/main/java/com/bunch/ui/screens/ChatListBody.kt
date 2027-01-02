@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -107,6 +108,34 @@ internal fun ChatListBody(
         }
 
         else -> {
+            // Persistent offline status with a manual retry; the once-per-transition toast
+            // still fires on the transition, but a flapping connection never spams it.
+            if (state.isOffline) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.fill)
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = state.backendError ?: "Offline — showing saved chats",
+                        fontSize = 12.5.sp,
+                        color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = { vm.retryLoadChats() },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Retry", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.hot)
+                    }
+                }
+            }
+
             val q = state.searchQuery.trim().lowercase()
             val filtered = remember(state.chats, tab, q, state.previewMode) {
                 if (state.previewMode == PreviewMode.EMPTY) emptyList()

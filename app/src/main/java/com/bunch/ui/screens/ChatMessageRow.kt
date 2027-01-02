@@ -77,7 +77,7 @@ internal fun ChatMessageRow(
     dateHeader: String?,
     isSelectedProvider: () -> Boolean,
     showPickerProvider: () -> Boolean,
-    isFirstVisible: Boolean,
+    isFirstVisibleProvider: () -> Boolean,
     animateEntrance: Boolean,
     searchQuery: String,
     fontScale: Float,
@@ -196,8 +196,8 @@ internal fun ChatMessageRow(
         ) {
             // Floating reaction picker rendered in a Popup so surrounding bubbles NEVER shift
             if (showPicker) {
-                val popupOffsetY = remember(isFirstVisible, density) {
-                    with(density) { (if (isFirstVisible) 52.dp else (-54).dp).roundToPx() }
+                val popupOffsetY = with(density) {
+                    (if (isFirstVisibleProvider()) 52.dp else (-54).dp).roundToPx()
                 }
                 Popup(
                     alignment = if (message.isMe) Alignment.TopEnd else Alignment.TopStart,

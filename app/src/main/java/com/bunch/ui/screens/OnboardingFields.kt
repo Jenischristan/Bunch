@@ -62,8 +62,8 @@ internal fun OnboardingHeading(title: String, subtitle: String) {
 @Composable
 internal fun OnboardingFieldCard(
     label: String,
-    focused: Boolean = false,
     modifier: Modifier = Modifier,
+    focused: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val colors = BunchTheme.colors

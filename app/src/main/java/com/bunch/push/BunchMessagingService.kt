@@ -17,7 +17,7 @@ class BunchMessagingService : FirebaseMessagingService() {
         PushNotifierHolder.get(this).ensureChannel()
     }
 
-    @Suppress("DEPRECATION")
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         serviceScope.launch {

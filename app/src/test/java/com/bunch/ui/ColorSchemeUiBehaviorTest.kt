@@ -1,11 +1,14 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
 package com.bunch.ui
 
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -31,7 +34,7 @@ import org.robolectric.annotation.Config
 class ColorSchemeUiBehaviorTest {
 
     @get:Rule
-    val composeRule = createComposeRule()
+    val composeRule = createComposeRule(effectContext = UnconfinedTestDispatcher())
 
     private val app get() = ApplicationProvider.getApplicationContext<android.app.Application>()
     private lateinit var backend: InMemoryWorkspaceAdapter

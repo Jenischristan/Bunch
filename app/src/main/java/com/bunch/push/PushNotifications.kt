@@ -1,5 +1,6 @@
 package com.bunch.push
 
+import androidx.core.net.toUri
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
@@ -96,7 +97,7 @@ internal class AndroidPushNotifier(private val context: Context) : PushNotifier 
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     internal fun buildNotification(message: PushMessage): android.app.Notification {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("bunch://chat?$PUSH_CHAT_ID_EXTRA=${Uri.encode(message.chatId)}"))
+        val intent = Intent(Intent.ACTION_VIEW, "bunch://chat?$PUSH_CHAT_ID_EXTRA=${Uri.encode(message.chatId)}".toUri())
             .setClass(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra(PUSH_CHAT_ID_EXTRA, message.chatId)

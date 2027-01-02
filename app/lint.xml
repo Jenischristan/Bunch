@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Dependency and Gradle/plugin versions are pinned deliberately; upgrades are tracked separately. -->
+    <issue id="GradleDependency" severity="ignore" />
+    <issue id="NewerVersionAvailable" severity="ignore" />
+    <issue id="AndroidGradlePluginVersion" severity="ignore" />
+    <!-- Custom launcher icons are intentional branding rather than the adaptive template shape. -->
+    <issue id="IconLauncherShape" severity="ignore" />
+</lint>

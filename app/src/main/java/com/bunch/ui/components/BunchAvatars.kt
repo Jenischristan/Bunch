@@ -116,7 +116,7 @@ fun AvatarPhoto(
                 )
             }
             !photoRef.isNullOrBlank() -> {
-                var retry by remember(photoRef) { mutableStateOf(0) }
+                var retry by remember(photoRef) { mutableIntStateOf(0) }
                 var errorCount by remember(photoRef) { mutableIntStateOf(0) }
                 val baseUrl = BunchFormatting.px(photoRef)
                 val url = if (retry > 0 && baseUrl.startsWith("http")) {

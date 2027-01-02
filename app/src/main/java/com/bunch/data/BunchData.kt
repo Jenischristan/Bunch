@@ -1,6 +1,7 @@
 package com.bunch.data
 
 import android.content.Context
+import androidx.core.content.edit
 import android.os.Build
 import java.io.File
 import org.json.JSONArray
@@ -124,20 +125,20 @@ class BunchLocalStore(context: Context) {
     fun loadAppLockFailedAttempts(): Int = prefs.getInt("applock_failed_attempts", 0)
 
     fun saveAppLockFailedAttempts(count: Int) {
-        prefs.edit().putInt("applock_failed_attempts", count).apply()
+        prefs.edit { putInt("applock_failed_attempts", count) }
     }
 
     fun loadAppLockLockedUntilMs(): Long = prefs.getLong("applock_locked_until_ms", 0L)
 
     fun saveAppLockLockedUntilMs(untilMs: Long) {
-        prefs.edit().putLong("applock_locked_until_ms", untilMs).apply()
+        prefs.edit { putLong("applock_locked_until_ms", untilMs) }
     }
 
     fun clearAppLockFailures() {
-        prefs.edit()
-            .remove("applock_failed_attempts")
-            .remove("applock_locked_until_ms")
-            .apply()
+        prefs.edit {
+            remove("applock_failed_attempts")
+            remove("applock_locked_until_ms")
+        }
     }
 
     fun newRecoveryCode(): String {
@@ -151,33 +152,33 @@ class BunchLocalStore(context: Context) {
         if (prefs.contains("dark_override")) prefs.getBoolean("dark_override", false) else null
 
     fun saveDarkOverride(dark: Boolean?) {
-        if (dark == null) prefs.edit().remove("dark_override").commit()
-        else prefs.edit().putBoolean("dark_override", dark).commit()
+        if (dark == null) prefs.edit { remove("dark_override") }
+        else prefs.edit { putBoolean("dark_override", dark) }
     }
 
     fun loadAppLockEnabled(): Boolean = prefs.getBoolean("applock_enabled", false)
 
     fun saveAppLockEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean("applock_enabled", enabled).apply()
+        prefs.edit { putBoolean("applock_enabled", enabled) }
     }
 
     fun loadAppLockPinHash(): String? = prefs.getString("applock_pin_hash", null)?.takeIf { it.isNotBlank() }
 
     fun saveAppLockPinHash(hash: String?) {
-        if (hash.isNullOrBlank()) prefs.edit().remove("applock_pin_hash").apply()
-        else prefs.edit().putString("applock_pin_hash", hash).apply()
+        if (hash.isNullOrBlank()) prefs.edit { remove("applock_pin_hash") }
+        else prefs.edit { putString("applock_pin_hash", hash) }
     }
 
     fun loadAppLockTimeoutSec(): Int = prefs.getInt("applock_timeout_sec", 0)
 
     fun saveAppLockTimeoutSec(seconds: Int) {
-        prefs.edit().putInt("applock_timeout_sec", seconds).apply()
+        prefs.edit { putInt("applock_timeout_sec", seconds) }
     }
 
     fun loadAppIcon(): String = prefs.getString("launcher_icon", "") ?: ""
 
     fun saveAppIcon(label: String) {
-        prefs.edit().putString("launcher_icon", label).commit()
+        prefs.edit { putString("launcher_icon", label) }
     }
 
     fun loadColorScheme(): String = prefs.getString("color_scheme", "Lagoon") ?: "Lagoon"
@@ -185,7 +186,7 @@ class BunchLocalStore(context: Context) {
     fun saveColorScheme(label: String) {
         val trimmed = label.trim()
         if (trimmed.isEmpty()) return
-        prefs.edit().putString("color_scheme", trimmed).commit()
+        prefs.edit { putString("color_scheme", trimmed) }
     }
 
     /** Most recently chosen color schemes, newest first, capped at six. */
@@ -201,27 +202,27 @@ class BunchLocalStore(context: Context) {
     fun saveRecentColorScheme(label: String) {
         val trimmed = label.trim()
         if (trimmed.isEmpty()) return
-        prefs.edit()
-            .putString("recent_color_schemes", recencyList(trimmed, loadRecentColorSchemes()).joinToString(","))
-            .commit()
+        prefs.edit {
+            putString("recent_color_schemes", recencyList(trimmed, loadRecentColorSchemes()).joinToString(","))
+        }
     }
 
     fun saveRecentColorSchemes(labels: List<String>) {
-        prefs.edit().putString("recent_color_schemes", labels.take(6).joinToString(",")).commit()
+        prefs.edit { putString("recent_color_schemes", labels.take(6).joinToString(",")) }
     }
 
     /**
-     * Applies a color scheme and its stable quick-color slots in a single commit, so rapid taps
+     * Applies a color scheme and its stable quick-color slots in a single edit, so rapid taps
      * can never leave the selected scheme and quick colors out of sync. Returns the slots saved.
      */
     fun applyColorScheme(label: String, quickSlots: List<String>): List<String> {
         val trimmed = label.trim()
         if (trimmed.isEmpty()) return loadRecentColorSchemes()
         val slots = quickSlots.distinctBy { it.lowercase() }.take(6)
-        prefs.edit()
-            .putString("color_scheme", trimmed)
-            .putString("recent_color_schemes", slots.joinToString(","))
-            .commit()
+        prefs.edit {
+            putString("color_scheme", trimmed)
+            putString("recent_color_schemes", slots.joinToString(","))
+        }
         return slots
     }
 
@@ -234,25 +235,25 @@ class BunchLocalStore(context: Context) {
         prefs.getStringSet("push_muted_chats", emptySet())?.toSet() ?: emptySet()
 
     fun saveMutedChatIds(ids: Set<String>) {
-        prefs.edit().putStringSet("push_muted_chats", ids).commit()
+        prefs.edit { putStringSet("push_muted_chats", ids) }
     }
 
     fun loadNotificationsEnabled(): Boolean = prefs.getBoolean("notifications_enabled", true)
 
     fun saveNotificationsEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean("notifications_enabled", enabled).commit()
+        prefs.edit { putBoolean("notifications_enabled", enabled) }
     }
 
     fun loadNotificationPromptShown(): Boolean = prefs.getBoolean("notification_prompt_shown", false)
 
     fun saveNotificationPromptShown() {
-        prefs.edit().putBoolean("notification_prompt_shown", true).commit()
+        prefs.edit { putBoolean("notification_prompt_shown", true) }
     }
 
     fun loadDoodleStyle(): String = prefs.getString("doodle_style", "Classic Cats") ?: "Classic Cats"
 
     fun saveDoodleStyle(label: String) {
-        prefs.edit().putString("doodle_style", label).commit()
+        prefs.edit { putString("doodle_style", label) }
     }
 
     fun loadRecentFiles(): List<RecentFileEntry> {
@@ -285,12 +286,12 @@ class BunchLocalStore(context: Context) {
         val existing = prefs.getString("device_key", null)?.takeIf { it.length >= 12 }
         if (existing != null) return existing
         val fresh = UUID.randomUUID().toString()
-        prefs.edit().putString("device_key", fresh).commit()
+        prefs.edit { putString("device_key", fresh) }
         return fresh
     }
 
     fun saveDeviceKey(key: String) {
-        prefs.edit().putString("device_key", key).commit()
+        prefs.edit { putString("device_key", key) }
     }
 
     private fun cachedWorkspaceFile(userId: String): File =
@@ -310,12 +311,12 @@ class BunchLocalStore(context: Context) {
                 tmp.copyTo(file, overwrite = true)
                 tmp.delete()
             }
-            prefs.edit().putString("cached_workspace_user", userId).apply()
+            prefs.edit { putString("cached_workspace_user", userId) }
         }
     }
 
     fun clearCachedWorkspace() {
-        prefs.edit().remove("cached_workspace_user").apply()
+        prefs.edit { remove("cached_workspace_user") }
         appContext.filesDir.listFiles { _, name -> name.startsWith("bunch_cache_") }
             ?.forEach { runCatching { it.delete() } }
     }
@@ -350,7 +351,7 @@ class BunchLocalStore(context: Context) {
                 }
             )
         }
-        prefs.edit().putString("recent_files", arr.toString()).apply()
+        prefs.edit { putString("recent_files", arr.toString()) }
     }
 
     /** Support messages already acknowledged on this device, so alerts and unread counts survive restarts. */
@@ -366,9 +367,13 @@ class BunchLocalStore(context: Context) {
         }.getOrDefault(emptySet())
     }
 
+    private var lastSavedSeenSupportIds: Set<String>? = null
+
     fun saveSeenSupportMessageIds(ids: Set<String>) {
+        if (ids == lastSavedSeenSupportIds) return
+        lastSavedSeenSupportIds = ids.toSet()
         val arr = JSONArray()
         ids.toList().takeLast(1000).forEach { arr.put(it) }
-        prefs.edit().putString("seen_support_message_ids", arr.toString()).apply()
+        prefs.edit { putString("seen_support_message_ids", arr.toString()) }
     }
 }

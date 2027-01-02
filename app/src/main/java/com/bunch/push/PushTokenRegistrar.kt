@@ -18,7 +18,11 @@ internal interface PushTokenRegistrar {
     suspend fun register(token: String)
 }
 
-/** True only when the app has a real Firebase config (google-services.json). */
+/**
+ * True only when the app has a real Firebase config (google-services.json).
+ * Reflection is required because R.string.google_app_id only exists when that optional file is present.
+ */
+@android.annotation.SuppressLint("DiscouragedApi")
 internal fun isFirebasePushConfigured(context: Context): Boolean =
     runCatching {
         if (context.resources.getIdentifier("google_app_id", "string", context.packageName) == 0) {

@@ -67,11 +67,36 @@ internal object AttachmentDownloader {
     }
 
     /**
+     * Strips directory components and unsafe characters from a remote attachment name so it can
+     * never escape the destination directory or break MediaStore insertion.
+     */
+    internal fun sanitizeDownloadFileName(raw: String?): String {
+        val base = raw.orEmpty().substringAfterLast('/').substringAfterLast('\\').trim()
+        val cleaned = base.map { ch ->
+            if (ch.isLetterOrDigit() || ch == '.' || ch == '_' || ch == '-') ch else '_'
+        }.joinToString("").trim('.', '_')
+        return cleaned.take(120).takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "attachment"
+    }
+
+    /** Picks a non-colliding file name in [dir], preserving the extension. */
+    private fun uniqueTarget(dir: File, name: String): File {
+        val extension = name.substringAfterLast('.').takeIf { '.' in name }?.let { ".$it" }.orEmpty()
+        val stem = name.removeSuffix(extension)
+        var candidate = File(dir, name)
+        var suffix = 2
+        while (candidate.exists()) {
+            candidate = File(dir, "$stem ($suffix)$extension")
+            suffix++
+        }
+        return candidate
+    }
+
+    /**
      * Copies a finished download into the shared Downloads folder (API 29+) or the app's
      * external files directory, returning a URI another app can open.
      */
     fun publish(context: Context, source: File, fileName: String, mimeType: String?): Uri? {
-        val name = fileName.takeIf { it.isNotBlank() } ?: "attachment"
+        val name = sanitizeDownloadFileName(fileName)
         val type = mimeType?.takeIf { it.isNotBlank() && it != "*/*" } ?: "application/octet-stream"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
@@ -98,7 +123,7 @@ internal object AttachmentDownloader {
             }
         }
         val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
-        val target = File(dir, name)
+        val target = uniqueTarget(dir, name)
         return runCatching {
             source.inputStream().use { input ->
                 target.outputStream().use { output -> input.copyTo(output, BUFFER_SIZE) }

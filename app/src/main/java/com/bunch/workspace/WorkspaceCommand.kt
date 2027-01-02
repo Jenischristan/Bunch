@@ -76,6 +76,7 @@ sealed interface WorkspaceCommand {
             val chatId: String,
             val attachmentBytes: ByteArray? = null,
             val nameToUserId: Map<String, String> = emptyMap(),
+            val attachmentFilePath: String? = null,
         ) : MessageAction
         data class SendSupport(val text: String, val thread: String, val metadata: Map<String, String> = emptyMap()) : MessageAction
         data class Delete(val messageId: String, val scope: DeleteScope) : MessageAction

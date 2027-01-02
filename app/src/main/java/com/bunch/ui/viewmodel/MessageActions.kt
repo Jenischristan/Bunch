@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.viewModelScope
+import com.bunch.data.AttachmentStager
 import com.bunch.data.BunchFormatting
 import com.bunch.data.ChatMessage
 import com.bunch.data.FileAttachment
@@ -17,9 +18,14 @@ import com.bunch.data.SheetAction
 import com.bunch.push.PushNotifierHolder
 import com.bunch.workspace.PendingSend
 import com.bunch.workspace.WorkspaceEvent
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Locale
+import java.util.UUID
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -204,6 +210,8 @@ internal fun BunchViewModel.retryPendingMessageImpl(chatId: String, messageId: S
     }
     viewModelScope.launch {
         try {
+            val staging = remoteAttachmentPaths[messageId]?.let { pendingAttachmentStaging[messageId] }
+            if (staging != null && !staging.isCompleted && staging.await() != true) return@launch
             val action = if (c.isSupport) {
                 WorkspaceCommand.MessageAction.SendSupport(target.text, thread = "support")
             } else {
@@ -212,10 +220,16 @@ internal fun BunchViewModel.retryPendingMessageImpl(chatId: String, messageId: S
                     chatId = chatId,
                     attachmentBytes = remoteAttachmentBytes[messageId],
                     nameToUserId = workspace.nameToUserId,
+                    attachmentFilePath = remoteAttachmentPaths[messageId],
                 )
             }
             repo.submit(WorkspaceCommand.ManageMessage(action))
             remoteAttachmentBytes.remove(messageId)
+            pendingAttachmentStaging.remove(messageId)
+            val stagedPath = remoteAttachmentPaths.remove(messageId)
+            if (stagedPath != null) {
+                withContext(Dispatchers.IO) { runCatching { File(stagedPath).delete() } }
+            }
             dispatch(WorkspaceEvent.SendSettled(chatId, messageId, MsgStatus.SENT))
             if (c.isSupport) refreshSupportThread() else scheduleRemoteRefresh()
             showToast("Message sent")
@@ -321,7 +335,14 @@ internal fun BunchViewModel.sendMessageImpl(
     ) {
     val targetId = chatIdOverride ?: _state.value.activeChatId ?: return
     val c = _state.value.chats.firstOrNull { it.id == targetId } ?: return
-    val bytes = if (file != null) readUriBytes(file.uriString) else null
+    val app = getApplication<Application>()
+    // Local content URIs are staged to a cache file on IO so a 60+ MiB attachment is
+    // streamed to Storage instead of being loaded whole into heap memory.
+    val localUri = file?.uriString?.takeIf {
+        it.startsWith("content:") || it.startsWith("file:")
+    }
+    val stagedPath = localUri?.let { File(app.cacheDir, "bunch-outgoing-${UUID.randomUUID()}.bin").absolutePath }
+    val bytes = if (file != null && localUri == null) readUriBytes(file.uriString) else null
     val msg = ChatMessage(
         isMe = true,
         text = text,
@@ -341,11 +362,27 @@ internal fun BunchViewModel.sendMessageImpl(
                 attachmentBytes = bytes,
                 nameToUserId = workspace.nameToUserId,
                 isSupport = c.isSupport,
+                attachmentFilePath = stagedPath,
             ),
         ),
     )
     val sent = workspace.pendingSends.lastOrNull { it.message.id == msg.id }?.message ?: msg
     bytes?.let { remoteAttachmentBytes[sent.id] = it }
+    if (localUri != null && stagedPath != null) {
+        val ready = CompletableDeferred<Boolean>()
+        pendingAttachmentStaging[sent.id] = ready
+        remoteAttachmentPaths[sent.id] = stagedPath
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = AttachmentStager.stage(app, localUri, File(stagedPath))
+            ready.complete(ok)
+            if (!ok) {
+                pendingAttachmentStaging.remove(sent.id)
+                remoteAttachmentPaths.remove(sent.id)
+                dispatch(WorkspaceEvent.CancelLocalMessage(targetId, sent.id))
+                showToast("Couldn’t attach ${file.fileName.ifBlank { "file" }}")
+            }
+        }
+    }
     updateUiState { s ->
         s.copy(
             replyQuote = null,

@@ -160,7 +160,10 @@ class SupabaseIntegrationTest {
             bob.createTestAccount(randomPhone(), "download_bob", "Download Bob")
             val chatId = alice.createDirectChat(bob.currentUserId()!!)
             val messageId = UUID.randomUUID().toString()
-            val bytes = ByteArray(60 * 1024 * 1024) { index -> (index % 251).toByte() }
+            // Stream the 60 MiB payload from a staged file, exercising the same path the app uses.
+            val source = File.createTempFile("bunch-upload-", ".bin")
+            val chunk = ByteArray(64 * 1024) { index -> (index % 251).toByte() }
+            source.outputStream().use { out -> repeat(960) { out.write(chunk) } }
 
             alice.sendMessage(
                 ChatMessage(
@@ -170,25 +173,45 @@ class SupabaseIntegrationTest {
                     time = "12:10",
                     status = MsgStatus.SENT,
                     file = com.bunch.data.FileAttachment(
-                        size = "${bytes.size} B",
+                        size = "${source.length()} B",
                         fileName = "download.bin",
                         mimeType = "application/octet-stream",
                     ),
                 ),
                 chatId,
-                attachmentBytes = bytes,
+                attachmentFilePath = source.absolutePath,
             )
             storagePath = "$chatId/${alice.currentUserId()}/$messageId/download.bin"
 
             val received = bob.loadWorkspace().chats.single { it.id == chatId }.history
                 ?.single { it.id == messageId }?.file
             assertTrue(received?.uriString.orEmpty().startsWith("http"))
+            assertEquals(
+                "Signed attachment URL must be cached for subsequent syncs",
+                received?.uriString,
+                ATTACHMENT_URL_CACHE.freshUrl(storagePath),
+            )
             val destination = File.createTempFile("bunch-device-download-", ".bin")
             try {
                 AttachmentDownloader.stream(received?.uriString.orEmpty(), destination) { _, _ -> }
-                assertTrue("Downloaded bytes differ from the 60 MiB upload", bytes.contentEquals(destination.readBytes()))
+                assertEquals(source.length(), destination.length())
+                val same = source.inputStream().use { a ->
+                    destination.inputStream().use { b ->
+                        val left = ByteArray(64 * 1024)
+                        val right = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = a.read(left)
+                            if (n != b.read(right)) break
+                            if (n < 0) return@use true
+                            if (!left.copyOf(n).contentEquals(right.copyOf(n))) return@use false
+                        }
+                        false
+                    }
+                }
+                assertTrue("Downloaded bytes differ from the 60 MiB upload", same)
             } finally {
                 destination.delete()
+                source.delete()
             }
         } finally {
             storagePath?.let { path ->

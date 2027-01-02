@@ -122,7 +122,13 @@ private suspend fun SupabaseWorkspaceAdapter.manageChat(action: WorkspaceCommand
 private suspend fun SupabaseWorkspaceAdapter.manageMessage(action: WorkspaceCommand.MessageAction): WorkspaceResult? {
     when (action) {
         is WorkspaceCommand.MessageAction.Send ->
-            sendMessage(action.message, action.chatId, action.attachmentBytes, action.nameToUserId)
+            sendMessage(
+                action.message,
+                action.chatId,
+                action.attachmentBytes,
+                action.nameToUserId,
+                action.attachmentFilePath,
+            )
         is WorkspaceCommand.MessageAction.SendSupport -> {
             val metadata = action.metadata.takeIf { it.isNotEmpty() }?.let { values ->
                 buildJsonObject { values.forEach { (key, value) -> put(key, value) } }

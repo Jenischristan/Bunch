@@ -1,19 +1,24 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
 package com.bunch.ui
 
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import android.app.Application
 import android.content.Intent
+import android.net.Uri
 import android.os.Looper
 import android.provider.MediaStore
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.core.content.IntentCompat
 import androidx.test.core.app.ApplicationProvider
 import com.bunch.data.ChatMessage
 import com.bunch.data.FileAttachment
@@ -47,7 +52,7 @@ import java.net.InetSocketAddress
 class ChatUiBehaviorTest {
 
     @get:Rule
-    val composeRule = createComposeRule()
+    val composeRule = createComposeRule(effectContext = UnconfinedTestDispatcher())
 
     private val app: Application get() = ApplicationProvider.getApplicationContext()
     private lateinit var backend: InMemoryWorkspaceAdapter
@@ -231,13 +236,13 @@ class ChatUiBehaviorTest {
         assertTrue(exported.contains("Me: Hello there"))
         val shareIntent = vm.buildExportShareIntent(app, "Other_User.txt", uri)
         assertEquals(Intent.ACTION_SEND, shareIntent.action)
-        assertEquals(uri, shareIntent.getParcelableExtra(Intent.EXTRA_STREAM))
+        assertEquals(uri, IntentCompat.getParcelableExtra(shareIntent, Intent.EXTRA_STREAM, Uri::class.java))
         assertEquals("Other_User.txt", shareIntent.getStringExtra(Intent.EXTRA_SUBJECT))
         assertEquals(null, shareIntent.getStringExtra(Intent.EXTRA_TEXT))
     }
 
     @Test
-    fun `offline chats have no banner and repeated retries keep one normal toast`() {
+    fun `offline chats keep one persistent banner and repeated retries do not restart the toast`() {
         seedWorkspace()
         backend.offline = true
 
@@ -245,6 +250,7 @@ class ChatUiBehaviorTest {
         flush()
         val firstToast = vm.toastJob
         assertEquals("Offline — showing saved chats", vm.state.value.toastMessage)
+        assertTrue(vm.state.value.backendError.orEmpty().startsWith("Can’t reach the backend"))
 
         composeRule.setContent {
             val state = vm.state.collectAsState().value
@@ -252,11 +258,13 @@ class ChatUiBehaviorTest {
         }
         flush()
 
-        composeRule.onNodeWithText("Offline — showing saved chats").assertDoesNotExist()
+        // The banner stays visible after the toast and offers a manual retry.
+        composeRule.onNodeWithText("Retry").assertIsDisplayed()
 
         vm.retryLoadChats()
         composeRule.waitForIdle()
         assertSame("An already-visible offline toast must not be restarted", firstToast, vm.toastJob)
+        composeRule.onNodeWithText("Retry").assertIsDisplayed()
     }
 
     @Test
