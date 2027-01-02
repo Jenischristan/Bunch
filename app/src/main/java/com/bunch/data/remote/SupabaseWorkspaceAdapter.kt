@@ -92,7 +92,11 @@ private val SESSION_INIT_TIMEOUT = 2.seconds
 /** Upper bound for one token refresh attempt; an unreachable host would wait for the connect timeout. */
 private val REFRESH_TIMEOUT = 2.seconds
 
-fun normalizePhoneE164(displayPhone: String): String = "+" + displayPhone.replace(Regex("\\D"), "")
+private val NON_DIGIT_REGEX = Regex("\\D")
+private val SAFE_FILE_NAME_REGEX = Regex("[^A-Za-z0-9._-]")
+private val UUID_REGEX = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+fun normalizePhoneE164(displayPhone: String): String = "+" + displayPhone.replace(NON_DIGIT_REGEX, "")
 
 /** Thin, suspendable gateway to Supabase Auth / Postgrest / Storage / Realtime. */
 class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGateway {
@@ -1044,7 +1048,7 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
         val staged = attachmentFilePath?.let { File(it).takeIf { f -> f.isFile && f.length() > 0 } }
         if ((staged != null || attachmentBytes != null) && message.file != null) {
             val meId = currentUserId() ?: error("Not signed in")
-            val safeName = message.file.fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val safeName = message.file.fileName.replace(SAFE_FILE_NAME_REGEX, "_")
             val path = "$chatId/$meId/${message.id}/$safeName"
             val channel = if (staged != null) {
                 ByteReadChannel(staged.inputStream().asInput())
@@ -1227,7 +1231,6 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
         const val WORKSPACE_REALTIME_CHANNEL = "bunch-workspace"
     }
 
-    private fun isUuid(value: String): Boolean =
-        Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$").matches(value)
+    private fun isUuid(value: String): Boolean = UUID_REGEX.matches(value)
 
 }

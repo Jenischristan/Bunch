@@ -47,6 +47,10 @@ internal class SignedUrlCache(
     fun clear() = synchronized(lock) { entries.clear() }
 
     companion object {
+        private val TOKEN_REGEX = Regex("[?&]token=([A-Za-z0-9._-]+)")
+        private val EXP_REGEX = Regex("\"exp\"\\s*:\\s*(\\d+)")
+        private val QUERY_T_REGEX = Regex("[?&]t=(\\d+)")
+
         /**
          * Reads the expiry from either Supabase signed-URL form: hosted URLs carry `?t=<unix
          * seconds>` while local storage returns `?token=<JWT>` with an `exp` claim.
@@ -55,7 +59,7 @@ internal class SignedUrlCache(
          */
         internal fun expiryFromUrl(url: String): Long? {
             // Check JWT exp first so a cache-busting `?t=` alongside `?token=` is not mistaken for expiry.
-            val token = Regex("[?&]token=([A-Za-z0-9._-]+)").find(url)?.groupValues?.getOrNull(1)
+            val token = TOKEN_REGEX.find(url)?.groupValues?.getOrNull(1)
             if (token != null) {
                 val payload = token.split('.').getOrNull(1)
                 val expMs = payload?.let {
@@ -64,13 +68,13 @@ internal class SignedUrlCache(
                             s + "=".repeat((4 - s.length % 4) % 4)
                         }
                         val claims = String(Base64.getDecoder().decode(padded), Charsets.UTF_8)
-                        Regex("\"exp\"\\s*:\\s*(\\d+)").find(claims)?.groupValues?.getOrNull(1)
+                        EXP_REGEX.find(claims)?.groupValues?.getOrNull(1)
                             ?.toLongOrNull()?.takeIf { exp -> exp > 0 }?.times(1000L)
                     }.getOrNull()
                 }
                 if (expMs != null) return expMs
             }
-            val queryT = Regex("[?&]t=(\\d+)").find(url)?.groupValues?.getOrNull(1)?.toLongOrNull()
+            val queryT = QUERY_T_REGEX.find(url)?.groupValues?.getOrNull(1)?.toLongOrNull()
             return queryT?.times(1000L)
         }
     }

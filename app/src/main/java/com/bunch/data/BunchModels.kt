@@ -246,6 +246,9 @@ object BunchFormatting {
     private val USERNAME_REGEX = Regex("[^a-z0-9_]")
     private val RECOVERY_CODE_REGEX = Regex("[^A-Z0-9]")
     private val CLEAN_URL_REGEX = Regex("^https?://(www\\.)?")
+    private val TIME_24_FMT = ThreadLocal.withInitial { SimpleDateFormat("HH:mm", Locale.US) }
+    private val ISO_DATE_FMT = ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+    private val LONG_DATE_FMT = ThreadLocal.withInitial { SimpleDateFormat("d MMMM yyyy", Locale.UK) }
 
     fun px(pathOrUri: String): String = when {
         pathOrUri.isBlank() -> ""
@@ -272,7 +275,7 @@ object BunchFormatting {
     }
 
     fun currentTime24(): String {
-        return SimpleDateFormat("HH:mm", Locale.US).format(Date())
+        return TIME_24_FMT.get()!!.format(Date())
     }
 
     fun sanitizeName(input: String): String {
@@ -293,10 +296,8 @@ object BunchFormatting {
 
     fun formatBirthdayLong(isoDate: String): String {
         return try {
-            val inFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            val outFmt = SimpleDateFormat("d MMMM yyyy", Locale.UK)
-            val date = inFmt.parse(isoDate) ?: return isoDate
-            outFmt.format(date)
+            val date = ISO_DATE_FMT.get()?.parse(isoDate) ?: return isoDate
+            LONG_DATE_FMT.get()!!.format(date)
         } catch (_: Exception) {
             isoDate
         }

@@ -49,7 +49,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -164,18 +166,21 @@ class BunchViewModel(
         lastSavedMutedIds = store.loadMutedChatIds()
         lastSavedNotifications = store.loadNotificationsEnabled()
         viewModelScope.launch {
-            _state.collect { s ->
-                val muted = s.chats.filter { it.isMuted }.map { it.id }.toSet()
-                PushRuntime.update(muted, s.settings.notifications)
-                if (muted != lastSavedMutedIds) {
-                    lastSavedMutedIds = muted
-                    store.saveMutedChatIds(muted)
+            _state
+                .map { s -> s.chats to s.settings.notifications }
+                .distinctUntilChanged { old, new -> old.first === new.first && old.second == new.second }
+                .collect { (chats, notifications) ->
+                    val muted = chats.asSequence().filter { it.isMuted }.map { it.id }.toSet()
+                    PushRuntime.update(muted, notifications)
+                    if (muted != lastSavedMutedIds) {
+                        lastSavedMutedIds = muted
+                        store.saveMutedChatIds(muted)
+                    }
+                    if (notifications != lastSavedNotifications) {
+                        lastSavedNotifications = notifications
+                        store.saveNotificationsEnabled(notifications)
+                    }
                 }
-                if (s.settings.notifications != lastSavedNotifications) {
-                    lastSavedNotifications = s.settings.notifications
-                    store.saveNotificationsEnabled(s.settings.notifications)
-                }
-            }
         }
         // Show the last saved Workspace immediately, even when the server is offline.
         store.loadCachedWorkspaceUserId()?.let { cachedUserId ->

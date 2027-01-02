@@ -49,7 +49,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -90,9 +89,12 @@ import com.bunch.ui.components.ChatDoodleBackground
 import com.bunch.ui.theme.BunchTheme
 import com.bunch.ui.theme.HankenGrotesk
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 
 
@@ -118,8 +120,8 @@ fun ChatScreen(
     var activeAttachSheet by remember(chat.id) { mutableStateOf<ChatAttachSheet?>(null) }
     var previewImage by remember(chat.id) { mutableStateOf<Pair<String, String>?>(null) }
     var previewImageMsgId by remember(chat.id) { mutableStateOf<String?>(null) }
-    // Real download state lives in the ViewModel so it survives recomposition and chat switches.
-    val downloads by vm.downloads.collectAsState()
+    // Real download state lives in the ViewModel; read it per file row or on demand so
+    // download progress ticks never recompose the entire chat screen.
     val pendingOpenIds = remember(chat.id) { mutableStateMapOf<String, Boolean>() }
 
     fun openSavedFile(uriStr: String, mimeType: String?) {
@@ -140,7 +142,7 @@ fun ChatScreen(
             file.uriString?.takeIf { it.isNotBlank() }?.let { openSavedFile(it, file.mimeType) }
             return
         }
-        val saved = downloads[msg.id]?.savedUri
+        val saved = vm.downloads.value[msg.id]?.savedUri
         if (saved != null) {
             openSavedFile(saved, file.mimeType)
             return
@@ -154,15 +156,20 @@ fun ChatScreen(
         vm.downloadAttachment(msg.id, file)
     }
 
+    val incomingFileCount = remember(history) {
+        history.count { !it.isMe && it.file != null && !it.file.isVisualMedia }
+    }
+
     // Recognize files already stored inside app internal storage after opening a chat or restarting.
-    LaunchedEffect(chat.id, history.size) {
-        vm.hydrateSavedDownloads(history)
+    LaunchedEffect(chat.id, incomingFileCount) {
+        if (incomingFileCount > 0) vm.hydrateSavedDownloads(history)
     }
 
     // Auto-download incoming non-media files when the user's Auto-download setting allows it.
-    LaunchedEffect(chat.id, history.size, state.settings.autoDownload, state.isOffline) {
-        if (state.isOffline) return@LaunchedEffect
+    LaunchedEffect(chat.id, incomingFileCount, state.settings.autoDownload, state.isOffline) {
+        if (state.isOffline || incomingFileCount == 0) return@LaunchedEffect
         if (!AttachmentDownloader.shouldAutoDownload(context, state.settings.autoDownload)) return@LaunchedEffect
+        val currentDownloads = vm.downloads.value
         history.forEach { msg ->
             val file = msg.file ?: return@forEach
             if (msg.isMe || file.isVisualMedia) return@forEach
@@ -170,20 +177,27 @@ fun ChatScreen(
             if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
                 return@forEach
             }
-            if (downloads[msg.id] == null) {
+            if (currentDownloads[msg.id] == null) {
                 vm.downloadAttachment(msg.id, file, silent = true)
             }
         }
     }
 
     // Open the file as soon as its download finishes, if the tap asked for that.
-    LaunchedEffect(downloads) {
-        downloads.forEach { (id, download) ->
-            if (download.savedUri != null && pendingOpenIds.remove(id) == true) {
-                val mime = history.firstOrNull { it.id == id }?.file?.mimeType
-                openSavedFile(download.savedUri, mime)
-            } else if (download.failed) {
-                pendingOpenIds.remove(id)
+    val hasPendingOpens = pendingOpenIds.isNotEmpty()
+    LaunchedEffect(chat.id, hasPendingOpens) {
+        if (!hasPendingOpens) return@LaunchedEffect
+        vm.downloads.collect { currentDownloads ->
+            val keys = pendingOpenIds.keys.toList()
+            keys.forEach { id ->
+                val download = currentDownloads[id] ?: return@forEach
+                if (download.savedUri != null) {
+                    pendingOpenIds.remove(id)
+                    val mime = history.firstOrNull { it.id == id }?.file?.mimeType
+                    openSavedFile(download.savedUri, mime)
+                } else if (download.failed) {
+                    pendingOpenIds.remove(id)
+                }
             }
         }
     }
@@ -285,15 +299,6 @@ fun ChatScreen(
         modifier = modifier
             .fillMaxSize()
             .testTag("chat_background")
-            .background(
-                Brush.verticalGradient(
-                    0f to colors.top,
-                    0.18f to colors.mid,
-                    0.34f to colors.low,
-                    0.56f to endColor,
-                    1f to endColor,
-                )
-            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -450,6 +455,14 @@ fun ChatScreen(
                         ) { listPos, (originalIdx, msg) ->
                             // Compute effective date header even when filtering
                             val showDate = msg.dateHeader?.takeIf { listPos == 0 || it != visibleEntries[listPos - 1].second.dateHeader }
+                            val tracksDownload = !msg.isMe && msg.file != null && !msg.file.isVisualMedia
+                            val rowDownload = if (tracksDownload) {
+                                remember(vm.downloads, msg.id) {
+                                    vm.downloads.map { it[msg.id] }.distinctUntilChanged()
+                                }.collectAsStateWithLifecycle(initialValue = vm.downloads.value[msg.id]).value
+                            } else {
+                                null
+                            }
                             ChatMessageRow(
                                 chat = chat,
                                 message = msg,
@@ -506,11 +519,11 @@ fun ChatScreen(
                                         }
                                     }
                                 },
-                                downloadProgress = downloads[msg.id]
+                                downloadProgress = rowDownload
                                     ?.takeIf { it.savedUri == null && !it.failed }
                                     ?.progress,
-                                downloadHasTotalSize = downloads[msg.id]?.hasTotalSize ?: true,
-                                isDownloaded = downloads[msg.id]?.savedUri != null,
+                                downloadHasTotalSize = rowDownload?.hasTotalSize ?: true,
+                                isDownloaded = rowDownload?.savedUri != null,
                                 onDownloadClick = { requestAttachment(msg, openWhenDone = false) },
                                 onVotePoll = { optionId -> vm.votePoll(originalIdx, optionId) },
                                 onOpenSharedContact = { name -> vm.startChatWithPerson(name) },
@@ -787,7 +800,7 @@ fun ChatScreen(
         // Fullscreen zoomable image preview
         previewImage?.let { (uriStr, title) ->
             val msgId = previewImageMsgId ?: uriStr
-            val savedUri = downloads[msgId]?.savedUri
+            val savedUri = vm.downloads.value[msgId]?.savedUri
             ImageLightboxOverlay(
                 uriString = uriStr,
                 title = title,

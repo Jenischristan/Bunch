@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.asAndroidBitmap
 import com.bunch.ui.theme.BunchTheme
 import com.bunch.ui.theme.ChatDoodleStyle
 
@@ -164,8 +165,14 @@ internal fun buildDoodleTile(style: ChatDoodleStyle): List<DoodleItem> {
     }
 }
 
+private val DOODLE_TILE_CACHE = java.util.concurrent.ConcurrentHashMap<ChatDoodleStyle, List<DoodleItem>>()
+
+internal fun cachedDoodleTile(style: ChatDoodleStyle): List<DoodleItem> =
+    DOODLE_TILE_CACHE.getOrPut(style) { buildDoodleTile(style) }
+
 /**
- * Cached repeating doodle wallpaper supporting 5 selectable styles with drawWithCache for smooth scrolling.
+ * Cached repeating doodle wallpaper supporting 5 selectable styles. Pre-renders one tile
+ * into a repeating BitmapShader inside drawWithCache so redraws cost a single GPU rect draw.
  */
 @Composable
 fun ChatDoodleBackground(
@@ -174,37 +181,72 @@ fun ChatDoodleBackground(
     styleLabel: String = "Classic Cats",
 ) {
     val style = remember(styleLabel) { ChatDoodleStyle.fromLabel(styleLabel) }
-    val tilePaths = remember(style) { buildDoodleTile(style) }
+    val tilePaths = remember(style) { cachedDoodleTile(style) }
 
     Spacer(
         modifier = modifier
             .fillMaxSize()
             .drawWithCache {
                 val tilePx = 290.dp.toPx()
-                val unit = tilePx / 300f
+                val tilePxInt = tilePx.toInt().coerceAtLeast(1)
+                val unit = tilePxInt / 300f
                 val stroke = Stroke(
                     width = (if (style == ChatDoodleStyle.MINIMAL) 1.5f else 1.7f) * unit,
                     cap = StrokeCap.Round,
                     join = StrokeJoin.Round,
                 )
                 val doodleColor = tint.copy(alpha = if (style == ChatDoodleStyle.MINIMAL) 0.08f else 0.11f)
-                val cols = (size.width / tilePx).toInt() + 1
-                val rows = (size.height / tilePx).toInt() + 1
-                onDrawBehind {
-                    for (r in 0..rows) {
-                        val oy = r * tilePx
-                        for (c in 0..cols) {
-                            val ox = c * tilePx
-                            // Single transform per doodle instead of nesting a tile-level
-                            // transform around every item (halves draw-scope allocations).
-                            for (i in tilePaths.indices) {
-                                val item = tilePaths[i]
-                                withTransform({
-                                    translate(left = ox + item.tx * unit, top = oy + item.ty * unit)
-                                    rotate(degrees = item.rot, pivot = Offset.Zero)
-                                    scale(scaleX = item.s * unit, scaleY = item.s * unit, pivot = Offset.Zero)
-                                }) {
-                                    drawPath(item.path, color = doodleColor, style = stroke)
+                val shaderBrush = try {
+                    val tileBitmap = androidx.compose.ui.graphics.ImageBitmap(tilePxInt, tilePxInt)
+                    val tileCanvas = androidx.compose.ui.graphics.Canvas(tileBitmap)
+                    val tileDrawScope = androidx.compose.ui.graphics.drawscope.CanvasDrawScope()
+                    tileDrawScope.draw(
+                        density = this,
+                        layoutDirection = layoutDirection,
+                        canvas = tileCanvas,
+                        size = androidx.compose.ui.geometry.Size(tilePxInt.toFloat(), tilePxInt.toFloat()),
+                    ) {
+                        for (i in tilePaths.indices) {
+                            val item = tilePaths[i]
+                            withTransform({
+                                translate(left = item.tx * unit, top = item.ty * unit)
+                                rotate(degrees = item.rot, pivot = Offset.Zero)
+                                scale(scaleX = item.s * unit, scaleY = item.s * unit, pivot = Offset.Zero)
+                            }) {
+                                drawPath(item.path, color = doodleColor, style = stroke)
+                            }
+                        }
+                    }
+                    val shader = android.graphics.BitmapShader(
+                        tileBitmap.asAndroidBitmap(),
+                        android.graphics.Shader.TileMode.REPEAT,
+                        android.graphics.Shader.TileMode.REPEAT,
+                    )
+                    androidx.compose.ui.graphics.ShaderBrush(shader)
+                } catch (_: OutOfMemoryError) {
+                    null
+                }
+                if (shaderBrush != null) {
+                    onDrawBehind {
+                        drawRect(brush = shaderBrush)
+                    }
+                } else {
+                    val cols = (size.width / tilePx).toInt() + 1
+                    val rows = (size.height / tilePx).toInt() + 1
+                    onDrawBehind {
+                        for (r in 0..rows) {
+                            val oy = r * tilePx
+                            for (c in 0..cols) {
+                                val ox = c * tilePx
+                                for (i in tilePaths.indices) {
+                                    val item = tilePaths[i]
+                                    withTransform({
+                                        translate(left = ox + item.tx * unit, top = oy + item.ty * unit)
+                                        rotate(degrees = item.rot, pivot = Offset.Zero)
+                                        scale(scaleX = item.s * unit, scaleY = item.s * unit, pivot = Offset.Zero)
+                                    }) {
+                                        drawPath(item.path, color = doodleColor, style = stroke)
+                                    }
                                 }
                             }
                         }
@@ -220,7 +262,7 @@ fun DoodlePreviewCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = BunchTheme.colors
-    val tilePaths = remember(style) { buildDoodleTile(style) }
+    val tilePaths = remember(style) { cachedDoodleTile(style) }
     Box(
         modifier = modifier
             .background(if (colors.isDark) colors.bg else colors.fill)
@@ -232,8 +274,10 @@ fun DoodlePreviewCard(
                     join = StrokeJoin.Round,
                 )
                 val doodleColor = colors.ink.copy(alpha = 0.24f)
+                val previewCount = minOf(9, tilePaths.size)
                 onDrawBehind {
-                    for (item in tilePaths.take(9)) {
+                    for (i in 0 until previewCount) {
+                        val item = tilePaths[i]
                         withTransform({
                             translate(left = item.tx * unit * 0.72f, top = item.ty * unit * 0.72f)
                             rotate(degrees = item.rot, pivot = Offset.Zero)

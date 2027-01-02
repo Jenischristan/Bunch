@@ -363,7 +363,7 @@ internal fun ChatMessageRow(
                             val highlightedFileName = remember(displayName, searchQuery) {
                                 highlightQuery(displayName, searchQuery)
                             }
-                            val ext = BunchFormatting.fileExtension(displayName)
+                            val ext = remember(displayName) { BunchFormatting.fileExtension(displayName) }
                             val dlState = when {
                                 downloadProgress != null -> DownloadBadgeState.DOWNLOADING
                                 isDownloaded -> DownloadBadgeState.DONE
@@ -371,10 +371,13 @@ internal fun ChatMessageRow(
                             }
                             val dlPercent = ((downloadProgress ?: 0f) * 100f).toInt().coerceIn(0, 100)
                             val showDownloadBadge = !message.isMe && !file.isVisualMedia
-                            val mediaDetail = listOfNotNull(
-                                ext.takeIf { it.isNotBlank() },
-                                file.size.takeIf { it.isNotBlank() },
-                            ).joinToString(" · ")
+                            val mediaDetail = remember(ext, file.size) {
+                                listOfNotNull(
+                                    ext.takeIf { it.isNotBlank() },
+                                    file.size.takeIf { it.isNotBlank() },
+                                ).joinToString(" · ")
+                            }
+                            val fileCardBg = if (message.isMe) Color.White.copy(alpha = 0.16f) else colors.fill
                             when {
                                 file.isImage || file.isGif -> {
                                     Column(
@@ -465,7 +468,7 @@ internal fun ChatMessageRow(
                                         modifier = Modifier
                                             .widthIn(min = 224.dp)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(Color(0x33888888))
+                                            .background(fileCardBg)
                                             .clickable { onFileClick() }
                                             .padding(horizontal = 10.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -511,7 +514,7 @@ internal fun ChatMessageRow(
                                         modifier = Modifier
                                             .widthIn(min = 220.dp)
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(Color(0x33888888))
+                                            .background(fileCardBg)
                                             .clickable { onFileClick() }
                                             .padding(start = 10.dp, end = if (showDownloadBadge) 6.dp else 12.dp, top = 8.dp, bottom = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -589,8 +592,11 @@ internal fun ChatMessageRow(
                                 modifier = Modifier.size(11.dp),
                             )
                         }
+                        val formattedTime = remember(message.time) {
+                            BunchFormatting.formatTime12(message.time)
+                        }
                         Text(
-                            text = BunchFormatting.formatTime12(message.time),
+                            text = formattedTime,
                             color = bubbleFg.copy(alpha = 0.8f),
                             fontFamily = HankenGrotesk,
                             fontSize = 11.2.sp,
@@ -690,15 +696,18 @@ internal fun highlightQuery(text: String, query: String): AnnotatedString {
         background = Color(0xFFFFE58F),
         color = Color(0xFF062B33),
     )
+    val firstIdx = text.indexOf(query, startIndex = 0, ignoreCase = true)
+    if (firstIdx < 0) return AnnotatedString(text)
     return buildAnnotatedString {
         append(text)
-        val regex = Regex(Regex.escape(query), RegexOption.IGNORE_CASE)
-        regex.findAll(text).forEach { match ->
-            val start = match.range.first.coerceIn(0, text.length)
-            val end = (match.range.last + 1).coerceIn(start, text.length)
-            if (end > start) {
-                addStyle(style = style, start = start, end = end)
+        var idx = firstIdx
+        val qLen = query.length
+        while (idx >= 0) {
+            val end = (idx + qLen).coerceAtMost(text.length)
+            if (end > idx) {
+                addStyle(style = style, start = idx, end = end)
             }
+            idx = text.indexOf(query, startIndex = end, ignoreCase = true)
         }
     }
 }

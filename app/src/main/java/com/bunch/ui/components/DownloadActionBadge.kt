@@ -90,27 +90,6 @@ fun DownloadActionBadge(
     )
     val showDeterminate = hasTotalSize && clampedProgress > 0f
     val displayPercent = (clampedProgress * 100f).toInt().coerceIn(0, 100)
-
-    val infinite = rememberInfiniteTransition(label = "download_motion")
-    val pulseY by infinite.animateFloat(
-        initialValue = -2f,
-        targetValue = 2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "download_arrow_bounce",
-    )
-    val spinnerAngle by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "download_spinner_angle",
-    )
-
     val bg = if (state == DownloadBadgeState.DONE) doneContainerColor else containerColor
 
     Box(
@@ -131,7 +110,7 @@ fun DownloadActionBadge(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        if (state == DownloadBadgeState.DOWNLOADING) {
+        if (state == DownloadBadgeState.DOWNLOADING && showDeterminate) {
             Canvas(modifier = Modifier.size(visualSize)) {
                 val strokeWidth = 2.8.dp.toPx()
                 drawCircle(
@@ -139,32 +118,18 @@ fun DownloadActionBadge(
                     radius = (size.minDimension - strokeWidth) / 2f,
                     style = Stroke(width = strokeWidth),
                 )
-                val arcSize = Size(
-                    width = size.width - strokeWidth,
-                    height = size.height - strokeWidth,
+                drawArc(
+                    color = contentColor,
+                    startAngle = -90f,
+                    sweepAngle = (smoothProgress * 360f).coerceAtLeast(10f),
+                    useCenter = false,
+                    topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f),
+                    size = Size(
+                        width = size.width - strokeWidth,
+                        height = size.height - strokeWidth,
+                    ),
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
                 )
-                val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
-                if (showDeterminate) {
-                    drawArc(
-                        color = contentColor,
-                        startAngle = -90f,
-                        sweepAngle = (smoothProgress * 360f).coerceAtLeast(10f),
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-                    )
-                } else {
-                    drawArc(
-                        color = contentColor,
-                        startAngle = -90f + spinnerAngle,
-                        sweepAngle = 82f,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-                    )
-                }
             }
         }
 
@@ -196,13 +161,12 @@ fun DownloadActionBadge(
                             maxLines = 1,
                         )
                     } else {
-                        Icon(
-                            imageVector = Icons.Rounded.ArrowDownward,
+                        IndeterminateDownloadIndicator(
+                            visualSize = visualSize,
+                            iconSize = iconSize,
+                            trackColor = trackColor,
+                            contentColor = contentColor,
                             contentDescription = contentDescription,
-                            tint = contentColor,
-                            modifier = Modifier
-                                .size(iconSize - 2.dp)
-                                .graphicsLayer { translationY = pulseY.dp.toPx() },
                         )
                     }
                 }
@@ -216,5 +180,71 @@ fun DownloadActionBadge(
                 }
             }
         }
+    }
+}
+
+/**
+ * Isolated so infinite Choreographer frames only run while a download is actively
+ * waiting for its first byte or has an unknown content length.
+ */
+@Composable
+private fun IndeterminateDownloadIndicator(
+    visualSize: Dp,
+    iconSize: Dp,
+    trackColor: Color,
+    contentColor: Color,
+    contentDescription: String,
+) {
+    val infinite = rememberInfiniteTransition(label = "download_motion")
+    val pulseY by infinite.animateFloat(
+        initialValue = -2f,
+        targetValue = 2f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "download_arrow_bounce",
+    )
+    val spinnerAngle by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "download_spinner_angle",
+    )
+    Box(
+        modifier = Modifier.size(visualSize),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(visualSize)) {
+            val strokeWidth = 2.8.dp.toPx()
+            drawCircle(
+                color = trackColor,
+                radius = (size.minDimension - strokeWidth) / 2f,
+                style = Stroke(width = strokeWidth),
+            )
+            drawArc(
+                color = contentColor,
+                startAngle = -90f + spinnerAngle,
+                sweepAngle = 82f,
+                useCenter = false,
+                topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f),
+                size = Size(
+                    width = size.width - strokeWidth,
+                    height = size.height - strokeWidth,
+                ),
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ArrowDownward,
+            contentDescription = contentDescription,
+            tint = contentColor,
+            modifier = Modifier
+                .size(iconSize - 2.dp)
+                .graphicsLayer { translationY = pulseY.dp.toPx() },
+        )
     }
 }

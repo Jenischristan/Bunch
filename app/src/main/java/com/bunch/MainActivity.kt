@@ -32,6 +32,8 @@ import coil.Coil
 import coil.ImageLoader
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.bunch.data.BunchLocalStore
 import com.bunch.push.PUSH_CHAT_ID_EXTRA
 import com.bunch.push.PushNotifierHolder
@@ -91,6 +93,17 @@ class MainActivity : ComponentActivity() {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                         add(ImageDecoderDecoder.Factory())
                     }
+                }
+                .memoryCache {
+                    MemoryCache.Builder(this)
+                        .maxSizePercent(0.20)
+                        .build()
+                }
+                .diskCache {
+                    DiskCache.Builder()
+                        .directory(cacheDir.resolve("image_cache"))
+                        .maxSizeBytes(64L * 1024L * 1024L)
+                        .build()
                 }
                 // Supabase Storage serves public avatars with "cache-control: no-cache", so
                 // Coil's conditional revalidation gets a 304 with an empty body and renders a

@@ -149,7 +149,11 @@ internal fun ChatListBody(
                             MainTab.FAVOURITES -> c.isFav && hasMessages
                             else -> !c.isGroup && hasMessages
                         }
-                        matchesTab && "${c.name} ${c.lastMessage}".lowercase().contains(q)
+                        matchesTab && (
+                            q.isEmpty() ||
+                                c.name.contains(q, ignoreCase = true) ||
+                                c.lastMessage.contains(q, ignoreCase = true)
+                            )
                     }
                     .sortedByDescending { if (it.isPinned) 1 else 0 }
             }

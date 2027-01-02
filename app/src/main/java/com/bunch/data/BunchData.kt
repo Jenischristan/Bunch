@@ -330,11 +330,13 @@ class BunchLocalStore(context: Context) {
             model.isNotBlank() -> model
             else -> "Android device"
         }
-        val cleaned = raw.replace(Regex("[\\r\\n<>\"'`]"), "")
+        val cleaned = raw.replace(CLEAN_DEVICE_LABEL_REGEX, "")
         // Distinguish the second Bunch app instance on the same device in Manage devices.
         val suffix = if (appContext.packageName.endsWith(".alt")) " (Bunch 2)" else ""
         return cleaned.take(60 - suffix.length) + suffix
     }
+
+    private val CLEAN_DEVICE_LABEL_REGEX = Regex("[\\r\\n<>\"'`]")
 
     fun addRecentFile(entry: RecentFileEntry) {
         val current = loadRecentFiles().filterNot { it.uriString == entry.uriString }
