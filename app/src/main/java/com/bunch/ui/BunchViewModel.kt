@@ -475,7 +475,7 @@ class BunchViewModel(
                 val next = workspace.pendingSends.first()
                 // A large attachment is staged on IO before it can be streamed to Storage.
                 val staging = next.attachmentFilePath?.let { pendingAttachmentStaging[next.message.id] }
-                if (staging != null && !staging.isCompleted && staging.await() != true) break
+                if (staging != null && staging.await() != true) break
                 val sent = try {
                     runCatching { repo.awaitSession() }
                     val action = if (next.isSupport) {
@@ -502,6 +502,8 @@ class BunchViewModel(
                     dispatch(WorkspaceEvent.SendSettled(next.chatId, next.message.id, MsgStatus.SENT))
                     if (next.isSupport) refreshSupportThread() else scheduleRemoteRefresh()
                     true
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     false
                 }
@@ -776,6 +778,8 @@ class BunchViewModel(
         return try {
             val url = (repo.submit(WorkspaceCommand.UploadAvatar(bytes, mime)) as WorkspaceResult.Text).value
             url.takeIf { it.startsWith("http") }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
             // Never persist a content:/file: URI that won't survive a restart or permission expiry.
             null
@@ -962,7 +966,9 @@ class BunchViewModel(
     fun votePoll(msgIndex: Int, optionId: String) = votePollImpl(msgIndex, optionId)
     fun sendSharedContact(contact: SharedContactData) = sendSharedContactImpl(contact)
     fun attachFileUri(uri: Uri) = attachFileUriImpl(uri)
-    fun downloadAttachment(messageId: String, file: FileAttachment) = downloadAttachmentImpl(messageId, file)
+    fun downloadAttachment(messageId: String, file: FileAttachment, silent: Boolean = false) =
+        downloadAttachmentImpl(messageId, file, silent)
+    fun hydrateSavedDownloads(messages: List<ChatMessage>) = hydrateSavedDownloadsImpl(messages)
     fun attachRecentFile(entry: RecentFileEntry) = attachRecentFileImpl(entry)
     fun unblockActiveChat() = unblockActiveChatImpl()
 

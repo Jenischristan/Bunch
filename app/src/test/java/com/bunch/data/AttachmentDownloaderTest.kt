@@ -1,6 +1,5 @@
 package com.bunch.data
 
-import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -27,26 +26,31 @@ class AttachmentDownloaderTest {
     }
 
     @Test
-    fun `publish saves traversal names under a safe display name`() {
+    fun `publish saves traversal names inside app internal storage under a safe file name`() {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         val source = File.createTempFile("bunch-source-", ".txt")
         try {
             source.writeText("hello")
-            val uri = AttachmentDownloader.publish(app, source, "../../../evil name.txt", "text/plain")
+            val uri = AttachmentDownloader.publish(
+                context = app,
+                source = source,
+                fileName = "../../../evil name.txt",
+                mimeType = "text/plain",
+                messageId = "msg-internal-1",
+            )
             assertNotNull(uri)
 
-            val cursor = app.contentResolver.query(
-                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                arrayOf(MediaStore.Downloads.DISPLAY_NAME, MediaStore.Downloads._ID),
-                "${MediaStore.Downloads.DISPLAY_NAME} = ?",
-                arrayOf("evil_name.txt"),
-                null,
-            )
-            assertTrue("Sanitized file was not published", cursor?.use { it.moveToFirst() } == true)
-            val content = app.contentResolver.openInputStream(uri!!)?.use { it.readBytes() }
-            assertEquals("hello", content?.let { String(it) })
+            val saved = AttachmentDownloader.existingSavedFile(app, "msg-internal-1", "../../../evil name.txt")
+            assertNotNull("Expected saved file in app internal storage", saved)
+            assertEquals(uri.toString(), saved.toString())
+
+            val downloadsRoot = File(app.filesDir, "downloads")
+            val matching = downloadsRoot.walkTopDown().firstOrNull { it.isFile && it.name == "evil_name.txt" }
+            assertNotNull("Sanitized file was not saved in internal downloads dir", matching)
+            assertEquals("hello", matching?.readText())
         } finally {
             source.delete()
+            File(app.filesDir, "downloads").deleteRecursively()
         }
     }
 }

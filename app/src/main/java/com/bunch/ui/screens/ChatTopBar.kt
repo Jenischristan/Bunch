@@ -247,7 +247,7 @@ internal fun ChatTopBar(
                     Text(
                         text = when {
                             chat.isSupport -> "Support"
-                            chat.isGroup -> "${chat.members.size} members"
+                            chat.isGroup -> if (chat.members.size == 1) "1 member" else "${chat.members.size} members"
                             chat.isOnline -> "Online"
                             chat.lastSeen != null -> {
                                 val raw = chat.lastSeen.trim()

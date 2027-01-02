@@ -18,6 +18,7 @@ import com.bunch.data.SheetAction
 import com.bunch.push.PushNotifierHolder
 import com.bunch.workspace.PendingSend
 import com.bunch.workspace.WorkspaceEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
@@ -178,6 +179,8 @@ internal fun BunchViewModel.togglePinSelectedMessageImpl() {
             withWorkspace { it.submit(WorkspaceCommand.ManageMessage(WorkspaceCommand.MessageAction.Pin(target.id, !wasPinned))) }
             scheduleRemoteRefresh()
             showToast(if (wasPinned) "Message unpinned" else "Message pinned")
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             updateUiState { s ->
                 s.copy(chats = s.chats.map { if (it.id == c.id) it.copy(history = history) else it })
@@ -189,6 +192,11 @@ internal fun BunchViewModel.togglePinSelectedMessageImpl() {
 
 internal fun BunchViewModel.removeMessageLocallyImpl(chatId: String, messageId: String) {
     remoteAttachmentBytes.remove(messageId)
+    pendingAttachmentStaging.remove(messageId)?.cancel()
+    val stagedPath = remoteAttachmentPaths.remove(messageId)
+    if (stagedPath != null) {
+        viewModelScope.launch(Dispatchers.IO) { runCatching { File(stagedPath).delete() } }
+    }
     dispatch(WorkspaceEvent.CancelLocalMessage(chatId, messageId))
     updateUiState { it.copy(selectedMessageId = null) }
     }
@@ -211,7 +219,10 @@ internal fun BunchViewModel.retryPendingMessageImpl(chatId: String, messageId: S
     viewModelScope.launch {
         try {
             val staging = remoteAttachmentPaths[messageId]?.let { pendingAttachmentStaging[messageId] }
-            if (staging != null && !staging.isCompleted && staging.await() != true) return@launch
+            if (staging != null && staging.await() != true) {
+                showToast("Couldn’t read attachment file")
+                return@launch
+            }
             val action = if (c.isSupport) {
                 WorkspaceCommand.MessageAction.SendSupport(target.text, thread = "support")
             } else {
@@ -280,6 +291,8 @@ internal fun BunchViewModel.deleteSelectedMessageImpl() {
                 updateUiState { it.copy(selectedMessageId = null) }
                 scheduleRemoteRefresh()
                 showToast("Message deleted for you")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 showToast(errorMessage(e, "Couldn’t delete message"))
             }
@@ -295,6 +308,8 @@ internal fun BunchViewModel.deleteSelectedMessageImpl() {
                         updateUiState { it.copy(selectedMessageId = null) }
                         refreshSupportThread()
                         showToast("Message deleted")
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         showToast(errorMessage(e, "Couldn’t delete message"))
                     }
@@ -312,6 +327,8 @@ internal fun BunchViewModel.deleteSelectedMessageImpl() {
                         updateUiState { it.copy(selectedMessageId = null) }
                         scheduleRemoteRefresh()
                         showToast("Message deleted for everyone")
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         showToast(errorMessage(e, "Couldn’t delete message"))
                     }
@@ -451,7 +468,7 @@ internal fun BunchViewModel.attachFileUriImpl(uri: Uri) {
                 val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
                 if (nameIdx >= 0) fileName = cursor.getString(nameIdx) ?: fileName
-                if (sizeIdx >= 0) fileSize = cursor.getLong(sizeIdx)
+                if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) fileSize = cursor.getLong(sizeIdx).coerceAtLeast(0L)
             }
         }
     } catch (_: Exception) {

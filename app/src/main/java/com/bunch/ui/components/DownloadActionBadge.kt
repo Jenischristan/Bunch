@@ -27,19 +27,26 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.bunch.ui.theme.BunchTheme
+import com.bunch.ui.theme.HankenGrotesk
 
 enum class DownloadBadgeState {
     IDLE,
@@ -53,35 +60,41 @@ fun DownloadActionBadge(
     progress: Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = Color.Black.copy(alpha = 0.28f),
-    doneContainerColor: Color = Color(0xFF1F9D68),
-    contentColor: Color = Color.White,
-    trackColor: Color = contentColor.copy(alpha = 0.28f),
-    visualSize: Dp = 36.dp,
+    hasTotalSize: Boolean = true,
+    containerColor: Color = BunchTheme.colors.hot.copy(alpha = 0.14f),
+    doneContainerColor: Color = BunchTheme.colors.hot,
+    contentColor: Color = BunchTheme.colors.hot,
+    doneContentColor: Color = if (BunchTheme.colors.isDark) BunchTheme.colors.bg else Color.White,
+    trackColor: Color = contentColor.copy(alpha = 0.24f),
+    visualSize: Dp = 40.dp,
     iconSize: Dp = 19.dp,
     contentDescription: String = when (state) {
         DownloadBadgeState.IDLE -> "Download attachment"
-        DownloadBadgeState.DOWNLOADING -> "Downloading attachment"
+        DownloadBadgeState.DOWNLOADING -> if (hasTotalSize) "Downloading ${(progress.coerceIn(0f, 1f) * 100).toInt()}%" else "Downloading attachment"
         DownloadBadgeState.DONE -> "Downloaded"
     },
 ) {
+    val clampedProgress = progress.coerceIn(0f, 1f)
     val smoothProgress by animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
+        targetValue = clampedProgress,
         animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
         label = "download_progress",
     )
     val doneScale by animateFloatAsState(
-        targetValue = if (state == DownloadBadgeState.DONE) 1.0f else 0.94f,
+        targetValue = if (state == DownloadBadgeState.DONE) 1.0f else 0.96f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium,
         ),
         label = "download_done_scale",
     )
+    val showDeterminate = hasTotalSize && clampedProgress > 0f
+    val displayPercent = (clampedProgress * 100f).toInt().coerceIn(0, 100)
+
     val infinite = rememberInfiniteTransition(label = "download_motion")
     val pulseY by infinite.animateFloat(
-        initialValue = -2.5f,
-        targetValue = 2.5f,
+        initialValue = -2f,
+        targetValue = 2f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
@@ -92,7 +105,7 @@ fun DownloadActionBadge(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = LinearEasing),
+            animation = tween(durationMillis = 1000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "download_spinner_angle",
@@ -126,27 +139,40 @@ fun DownloadActionBadge(
                     radius = (size.minDimension - strokeWidth) / 2f,
                     style = Stroke(width = strokeWidth),
                 )
-                val sweep = (smoothProgress * 360f).coerceAtLeast(24f)
-                drawArc(
-                    color = contentColor,
-                    startAngle = -90f + spinnerAngle * (1f - smoothProgress).coerceIn(0f, 0.35f),
-                    sweepAngle = sweep,
-                    useCenter = false,
-                    topLeft = androidx.compose.ui.geometry.Offset(strokeWidth / 2f, strokeWidth / 2f),
-                    size = androidx.compose.ui.geometry.Size(
-                        width = size.width - strokeWidth,
-                        height = size.height - strokeWidth,
-                    ),
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                val arcSize = Size(
+                    width = size.width - strokeWidth,
+                    height = size.height - strokeWidth,
                 )
+                val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
+                if (showDeterminate) {
+                    drawArc(
+                        color = contentColor,
+                        startAngle = -90f,
+                        sweepAngle = (smoothProgress * 360f).coerceAtLeast(10f),
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                    )
+                } else {
+                    drawArc(
+                        color = contentColor,
+                        startAngle = -90f + spinnerAngle,
+                        sweepAngle = 82f,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                    )
+                }
             }
         }
 
         AnimatedContent(
             targetState = state,
             transitionSpec = {
-                (fadeIn(tween(180)) + scaleIn(initialScale = 0.65f, animationSpec = tween(220)))
-                    .togetherWith(fadeOut(tween(120)) + scaleOut(targetScale = 0.65f, animationSpec = tween(120)))
+                (fadeIn(tween(180)) + scaleIn(initialScale = 0.72f, animationSpec = tween(220)))
+                    .togetherWith(fadeOut(tween(120)) + scaleOut(targetScale = 0.72f, animationSpec = tween(120)))
             },
             label = "download_icon_morph",
         ) { target ->
@@ -160,20 +186,31 @@ fun DownloadActionBadge(
                     )
                 }
                 DownloadBadgeState.DOWNLOADING -> {
-                    Icon(
-                        imageVector = Icons.Rounded.ArrowDownward,
-                        contentDescription = contentDescription,
-                        tint = contentColor,
-                        modifier = Modifier
-                            .size(iconSize - 2.dp)
-                            .graphicsLayer { translationY = pulseY.dp.toPx() },
-                    )
+                    if (showDeterminate) {
+                        Text(
+                            text = "$displayPercent%",
+                            color = contentColor,
+                            fontFamily = HankenGrotesk,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.5.sp,
+                            maxLines = 1,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDownward,
+                            contentDescription = contentDescription,
+                            tint = contentColor,
+                            modifier = Modifier
+                                .size(iconSize - 2.dp)
+                                .graphicsLayer { translationY = pulseY.dp.toPx() },
+                        )
+                    }
                 }
                 DownloadBadgeState.DONE -> {
                     Icon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = contentDescription,
-                        tint = Color.White,
+                        tint = doneContentColor,
                         modifier = Modifier.size(iconSize),
                     )
                 }

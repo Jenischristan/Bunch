@@ -23,6 +23,7 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Phone
 import io.github.jan.supabase.auth.status.SessionSource
 import io.github.jan.supabase.auth.status.SessionStatus
+import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.rpc
@@ -54,6 +55,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import java.time.Instant
 import java.net.URI
@@ -94,6 +96,9 @@ fun normalizePhoneE164(displayPhone: String): String = "+" + displayPhone.replac
 
 /** Thin, suspendable gateway to Supabase Auth / Postgrest / Storage / Realtime. */
 class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGateway {
+    @Volatile
+    private var lastKnownUserId: String? = null
+
     internal fun rawClient(): SupabaseClient = client
 
     override suspend fun awaitSession(): String? {
@@ -185,6 +190,7 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
             }
             val freshEnough = session.expiresAt > kotlin.time.Clock.System.now() + margin
             if (freshEnough && status !is SessionStatus.RefreshFailure) {
+                lastKnownUserId = session.user?.id ?: lastKnownUserId
                 runCatching { auth.startAutoRefreshForCurrentSession() }
                 return
             }
@@ -192,6 +198,7 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
             runCatching { withTimeoutOrNull(REFRESH_TIMEOUT) { auth.refreshCurrentSession() } }
             val refreshed = auth.currentSessionOrNull()
             if (refreshed != null && refreshed.expiresAt > kotlin.time.Clock.System.now() + margin) {
+                lastKnownUserId = refreshed.user?.id ?: lastKnownUserId
                 runCatching { auth.startAutoRefreshForCurrentSession() }
                 return
             }
@@ -212,11 +219,18 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
     private suspend fun restoreStoredSession() {
         val auth = client.auth
         when (val status = auth.sessionStatus.value) {
-            is SessionStatus.Authenticated -> return
-            is SessionStatus.NotAuthenticated -> if (status.isSignOut) return
+            is SessionStatus.Authenticated -> {
+                lastKnownUserId = auth.currentUserOrNull()?.id ?: lastKnownUserId
+                return
+            }
+            is SessionStatus.NotAuthenticated -> if (status.isSignOut) {
+                lastKnownUserId = null
+                return
+            }
             else -> Unit
         }
         val stored = runCatching { auth.sessionManager.loadSessionOrNull() }.getOrNull() ?: return
+        lastKnownUserId = stored.user?.id ?: lastKnownUserId
         runCatching {
             // Stop the SDK's failed-refresh retry loop from overwriting the restored status.
             auth.stopAutoRefreshForCurrentSession()
@@ -224,32 +238,106 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
         }
     }
 
+    private fun isConfirmedSessionRevocation(error: Throwable): Boolean {
+        var cur: Throwable? = error
+        while (cur != null) {
+            if (cur is IOException) return false
+            cur = cur.cause
+        }
+        val rest = error as? RestException ?: return false
+        if (rest.statusCode != 401 && rest.statusCode != 403) return false
+        val detail = listOfNotNull(rest.error, rest.description, rest.message)
+            .joinToString(" ")
+            .lowercase()
+        return detail.contains("session_not_found") ||
+            detail.contains("session from session_id") ||
+            detail.contains("user_not_found") ||
+            detail.contains("user_banned") ||
+            detail.contains("refresh_token_not_found") ||
+            detail.contains("invalid_grant")
+    }
+
     override suspend fun isSessionValid(): Boolean {
-        if (currentUserId() == null) return false
+        val auth = client.auth
+        val status = auth.sessionStatus.value
+        if (status is SessionStatus.NotAuthenticated && status.isSignOut) {
+            lastKnownUserId = null
+            return false
+        }
+        val hasStored = runCatching { auth.sessionManager.loadSessionOrNull() != null }.getOrDefault(false)
+        if (currentUserId() == null) {
+            if (!hasStored) return false
+            // SDK dropped the live session during a background refresh outage; restore locally.
+            restoreStoredSession()
+            return true
+        }
+        val session = auth.currentSessionOrNull()
+        if (session != null && session.expiresAt <= kotlin.time.Clock.System.now() + 30.seconds) {
+            // Try refreshing an expired access token before checking validity; if the server
+            // is down or times out, keep the stored session alive for offline reading.
+            val refreshAttempt = try {
+                withTimeoutOrNull(REFRESH_TIMEOUT) {
+                    auth.refreshCurrentSession()
+                    true
+                } ?: false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isConfirmedSessionRevocation(e)) {
+                    lastKnownUserId = null
+                    runCatching { auth.clearSession() }
+                    runCatching { client.realtime.disconnect() }
+                    ATTACHMENT_URL_CACHE.clear()
+                    AVATAR_URL_CACHE.clear()
+                    return false
+                }
+                false
+            }
+            if (!refreshAttempt) {
+                restoreStoredSession()
+                return true
+            }
+        }
         return try {
-            client.auth.retrieveUserForCurrentSession(updateSession = false)
+            val checked = withTimeoutOrNull(REFRESH_TIMEOUT) {
+                auth.retrieveUserForCurrentSession(updateSession = false)
+                true
+            }
+            if (checked == null) restoreStoredSession()
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            val message = (e.message.orEmpty() + " " + (e.cause?.message.orEmpty())).lowercase()
-            val revoked = message.contains("401") || message.contains("403") ||
-                message.contains("session_not_found") || message.contains("unauthorized") ||
-                message.contains("invalid claim") || message.contains("jwt")
-            if (revoked) {
-                // The session was revoked on the server (e.g. removed from Manage devices).
-                runCatching { client.auth.clearSession() }
+            if (isConfirmedSessionRevocation(e)) {
+                // Only explicit server-side revocation (e.g. removed from Manage devices)
+                // clears the local session and signs this device out.
+                lastKnownUserId = null
+                runCatching { auth.clearSession() }
                 runCatching { client.realtime.disconnect() }
                 ATTACHMENT_URL_CACHE.clear()
                 AVATAR_URL_CACHE.clear()
                 false
             } else {
-                // Server is unreachable or transiently failing: keep the local session
-                // so cached chats stay readable instead of showing the login screen.
+                // Server is unreachable, returning 5xx, or rejecting a stale token while
+                // offline: keep the persisted session so cached chats stay readable.
+                restoreStoredSession()
                 true
             }
         }
     }
 
-    override fun currentUserId(): String? = client.auth.currentUserOrNull()?.id
+    override fun currentUserId(): String? {
+        client.auth.currentUserOrNull()?.id?.let {
+            lastKnownUserId = it
+            return it
+        }
+        val status = client.auth.sessionStatus.value
+        if (status is SessionStatus.NotAuthenticated && status.isSignOut) {
+            lastKnownUserId = null
+            return null
+        }
+        return lastKnownUserId
+    }
 
     suspend fun updatePresence(online: Boolean, deviceKey: String? = null) {
         if (currentUserId() == null) return
@@ -298,6 +386,7 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
         // Clear presence while the auth session is still valid so the account
         // goes offline immediately instead of waiting for the staleness window.
         runCatching { updatePresence(false) }
+        lastKnownUserId = null
         lastSupportHistory = null
         ATTACHMENT_URL_CACHE.clear()
         AVATAR_URL_CACHE.clear()
@@ -438,7 +527,7 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
         return RemoteWorkspaceMapper.map(
             meId = meId,
             profiles = hydrateProfileAvatars(rows.profiles),
-            chats = rows.chats,
+            chats = hydrateChatAvatars(rows.chats),
             members = rows.members,
             messages = hydrateAttachmentUrls(rows.messages),
             reactions = rows.reactions,
@@ -566,6 +655,25 @@ class SupabaseWorkspaceAdapter(private val client: SupabaseClient) : WorkspaceGa
             val path = avatarStoragePath(profile.avatar_url)
             val url = path?.let { AVATAR_URL_CACHE.freshUrl(it) ?: AVATAR_URL_CACHE.anyUrl(it) }
             if (url != null) profile.copy(avatar_url = url) else profile
+        }
+    }
+
+    /** Sign permitted group avatar objects; private storage RLS is the authority for access. */
+    private suspend fun hydrateChatAvatars(chats: List<ChatDto>): List<ChatDto> {
+        val paths = chats.flatMap { chat -> chat.avatar_refs.mapNotNull(::avatarStoragePath) }
+        if (paths.isEmpty()) return chats
+        signFreshPaths(paths, AVATAR_BUCKET, AVATAR_URL_CACHE, 10 * 60, "group avatar")
+        return chats.map { chat ->
+            if (chat.avatar_refs.isEmpty()) {
+                chat
+            } else {
+                chat.copy(
+                    avatar_refs = chat.avatar_refs.map { ref ->
+                        val path = avatarStoragePath(ref)
+                        path?.let { AVATAR_URL_CACHE.freshUrl(it) ?: AVATAR_URL_CACHE.anyUrl(it) } ?: ref
+                    },
+                )
+            }
         }
     }
 

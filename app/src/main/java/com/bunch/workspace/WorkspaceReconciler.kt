@@ -397,11 +397,19 @@ class WorkspaceReconciler(
     /** One derivation of Chat summary fields, used by every state transition. */
     private fun deriveSummary(chat: ChatItem, history: List<ChatMessage>?): ChatItem {
         val last = history?.lastOrNull()
+        val preview = when {
+            last == null -> ""
+            last.text.isNotBlank() -> last.text
+            last.file != null -> last.file.fileName.ifBlank { "Attachment" }
+            last.poll != null -> "Poll: ${last.poll.question}"
+            last.sharedContact != null -> "Contact: ${last.sharedContact.name}"
+            else -> ""
+        }
         val lastText = when {
             last == null -> ""
-            last.isMe -> last.text
-            chat.isGroup && last.sender.isNotBlank() -> "${last.sender}: ${last.text}"
-            else -> last.text
+            last.isMe -> preview
+            chat.isGroup && last.sender.isNotBlank() && preview.isNotBlank() -> "${last.sender}: $preview"
+            else -> preview
         }
         return chat.copy(
             history = history,

@@ -29,7 +29,14 @@ data class FileAttachment(
     val mimeType: String = "",
     val isImage: Boolean = false,
     val isVideo: Boolean = false,
-)
+) {
+    val isGif: Boolean
+        get() = mimeType.equals("image/gif", ignoreCase = true) ||
+            fileName.lowercase(Locale.US).endsWith(".gif")
+
+    val isVisualMedia: Boolean
+        get() = isImage || isVideo || isGif
+}
 
 @Serializable
 @Immutable

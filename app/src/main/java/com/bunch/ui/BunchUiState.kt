@@ -41,6 +41,7 @@ data class AttachmentDownload(
     val progress: Float = 0f,
     val savedUri: String? = null,
     val failed: Boolean = false,
+    val hasTotalSize: Boolean = true,
 )
 
 enum class AppLockMode {

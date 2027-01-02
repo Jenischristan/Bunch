@@ -26,6 +26,10 @@ class SignedUrlCacheTest {
         val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(payload.toByteArray())
         val local = "http://127.0.0.1:54321/object/sign/avatars/a.png?token=header.$encoded.sig"
         assertEquals(now + 86400_000L, SignedUrlCache.expiryFromUrl(local))
+
+        // When both a cache-busting ?t= and a JWT ?token= are present, JWT exp must win.
+        val combined = "http://127.0.0.1:54321/object/sign/avatars/a.png?t=1700000000&token=header.$encoded.sig"
+        assertEquals(now + 86400_000L, SignedUrlCache.expiryFromUrl(combined))
     }
 
     @Test

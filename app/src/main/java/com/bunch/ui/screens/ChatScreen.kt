@@ -79,6 +79,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bunch.data.AttachmentDownloader
 import com.bunch.data.ChatItem
 import com.bunch.ui.BunchUiState
 import com.bunch.ui.BunchViewModel
@@ -135,13 +136,44 @@ fun ChatScreen(
 
     fun requestAttachment(msg: com.bunch.data.ChatMessage, openWhenDone: Boolean) {
         val file = msg.file ?: return
+        if (msg.isMe || file.isVisualMedia) {
+            file.uriString?.takeIf { it.isNotBlank() }?.let { openSavedFile(it, file.mimeType) }
+            return
+        }
         val saved = downloads[msg.id]?.savedUri
         if (saved != null) {
             openSavedFile(saved, file.mimeType)
             return
         }
+        val localUri = file.uriString
+        if (openWhenDone && localUri != null && (localUri.startsWith("content:") || localUri.startsWith("file:"))) {
+            openSavedFile(localUri, file.mimeType)
+            return
+        }
         if (openWhenDone) pendingOpenIds[msg.id] = true
         vm.downloadAttachment(msg.id, file)
+    }
+
+    // Recognize files already stored inside app internal storage after opening a chat or restarting.
+    LaunchedEffect(chat.id, history.size) {
+        vm.hydrateSavedDownloads(history)
+    }
+
+    // Auto-download incoming non-media files when the user's Auto-download setting allows it.
+    LaunchedEffect(chat.id, history.size, state.settings.autoDownload, state.isOffline) {
+        if (state.isOffline) return@LaunchedEffect
+        if (!AttachmentDownloader.shouldAutoDownload(context, state.settings.autoDownload)) return@LaunchedEffect
+        history.forEach { msg ->
+            val file = msg.file ?: return@forEach
+            if (msg.isMe || file.isVisualMedia) return@forEach
+            val url = file.uriString ?: return@forEach
+            if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
+                return@forEach
+            }
+            if (downloads[msg.id] == null) {
+                vm.downloadAttachment(msg.id, file, silent = true)
+            }
+        }
     }
 
     // Open the file as soon as its download finishes, if the tap asked for that.
@@ -186,7 +218,13 @@ fun ChatScreen(
     val q = state.chatSearchQuery.trim()
     val visibleEntries = remember(history, q) {
         history.mapIndexed { idx, m -> idx to m }
-            .filter { (_, m) -> q.isEmpty() || m.text.contains(q, ignoreCase = true) }
+            .filter { (_, m) ->
+                q.isEmpty() ||
+                    m.text.contains(q, ignoreCase = true) ||
+                    m.file?.fileName?.contains(q, ignoreCase = true) == true ||
+                    m.poll?.question?.contains(q, ignoreCase = true) == true ||
+                    m.sharedContact?.name?.contains(q, ignoreCase = true) == true
+            }
     }
     val selectedMessageId = state.selectedMessageId
 
@@ -220,7 +258,10 @@ fun ChatScreen(
 
     BackHandler {
         when {
-            previewImage != null -> previewImage = null
+            previewImage != null -> {
+                previewImage = null
+                previewImageMsgId = null
+            }
             activeAttachSheet != null -> activeAttachSheet = null
             attachMenuOpen -> attachMenuOpen = false
             selectedMessageId != null -> vm.selectMessageById(null)
@@ -448,17 +489,27 @@ fun ChatScreen(
                                 },
                                 onFileClick = {
                                     val file = msg.file
-                                    if (file?.isImage == true && !file.uriString.isNullOrBlank()) {
-                                        previewImage = file.uriString to msg.text
-                                        previewImageMsgId = msg.id
-                                    } else {
-                                        // Files are fetched from storage and opened from the local copy.
-                                        requestAttachment(msg, openWhenDone = true)
+                                    when {
+                                        file == null -> Unit
+                                        (file.isImage || file.isGif) && !file.uriString.isNullOrBlank() -> {
+                                            previewImage = file.uriString to file.fileName.ifBlank { msg.text }
+                                            previewImageMsgId = msg.id
+                                        }
+                                        file.isVideo || msg.isMe -> {
+                                            file.uriString?.takeIf { it.isNotBlank() }?.let {
+                                                openSavedFile(it, file.mimeType)
+                                            }
+                                        }
+                                        else -> {
+                                            // Non-media incoming files are fetched into internal storage and opened locally.
+                                            requestAttachment(msg, openWhenDone = true)
+                                        }
                                     }
                                 },
                                 downloadProgress = downloads[msg.id]
                                     ?.takeIf { it.savedUri == null && !it.failed }
                                     ?.progress,
+                                downloadHasTotalSize = downloads[msg.id]?.hasTotalSize ?: true,
                                 isDownloaded = downloads[msg.id]?.savedUri != null,
                                 onDownloadClick = { requestAttachment(msg, openWhenDone = false) },
                                 onVotePoll = { optionId -> vm.votePoll(originalIdx, optionId) },
@@ -526,6 +577,7 @@ fun ChatScreen(
                         .padding(12.dp)
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
+                        .background(colors.chip)
                         .clickable { vm.unblockActiveChat() },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -735,22 +787,13 @@ fun ChatScreen(
         // Fullscreen zoomable image preview
         previewImage?.let { (uriStr, title) ->
             val msgId = previewImageMsgId ?: uriStr
-            val previewFile = history.firstOrNull { it.id == msgId }?.file
             val savedUri = downloads[msgId]?.savedUri
             ImageLightboxOverlay(
                 uriString = uriStr,
                 title = title,
-                downloadProgress = downloads[msgId]
-                    ?.takeIf { it.savedUri == null && !it.failed }
-                    ?.progress,
-                isDownloaded = savedUri != null,
-                onDownload = {
-                    if (previewFile != null) {
-                        vm.downloadAttachment(msgId, previewFile)
-                    } else {
-                        vm.showToast("This image isn’t available any more")
-                    }
-                },
+                downloadProgress = null,
+                isDownloaded = false,
+                onDownload = null,
                 onOpenExternal = {
                     if (savedUri != null) {
                         openSavedFile(savedUri, "image/*")

@@ -98,6 +98,7 @@ internal fun ChatMessageRow(
     onVotePoll: (String) -> Unit,
     onOpenSharedContact: (String) -> Unit,
     downloadProgress: Float? = null,
+    downloadHasTotalSize: Boolean = true,
     isDownloaded: Boolean = false,
     onDownloadClick: () -> Unit = onFileClick,
     onPendingStatusClick: () -> Unit = {},
@@ -356,22 +357,30 @@ internal fun ChatMessageRow(
                         }
                         message.file != null -> {
                             val file = message.file
-                            val ext = BunchFormatting.fileExtension(message.text)
+                            val displayName = file.fileName.ifBlank {
+                                message.text.takeIf { it.isNotBlank() && it != "attachment" } ?: "Attachment"
+                            }
+                            val highlightedFileName = remember(displayName, searchQuery) {
+                                highlightQuery(displayName, searchQuery)
+                            }
+                            val ext = BunchFormatting.fileExtension(displayName)
                             val dlState = when {
                                 downloadProgress != null -> DownloadBadgeState.DOWNLOADING
                                 isDownloaded -> DownloadBadgeState.DONE
                                 else -> DownloadBadgeState.IDLE
                             }
-                            val dlPercent = ((downloadProgress ?: 0f) * 100).toInt().coerceIn(0, 100)
+                            val dlPercent = ((downloadProgress ?: 0f) * 100f).toInt().coerceIn(0, 100)
+                            val showDownloadBadge = !message.isMe && !file.isVisualMedia
+                            val mediaDetail = listOfNotNull(
+                                ext.takeIf { it.isNotBlank() },
+                                file.size.takeIf { it.isNotBlank() },
+                            ).joinToString(" · ")
                             when {
-                                file.isImage -> {
+                                file.isImage || file.isGif -> {
                                     Column(
                                         modifier = Modifier
                                             .widthIn(min = 190.dp, max = 250.dp)
-                                            .clickable {
-                                                if (!file.uriString.isNullOrBlank()) onFileClick()
-                                                else onDownloadClick()
-                                            },
+                                            .clickable { onFileClick() },
                                         verticalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
                                         Box(
@@ -389,7 +398,7 @@ internal fun ChatMessageRow(
                                                             .size(640, 640)
                                                             .build()
                                                     },
-                                                    contentDescription = message.text,
+                                                    contentDescription = displayName,
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier
                                                         .fillMaxWidth()
@@ -405,12 +414,12 @@ internal fun ChatMessageRow(
                                                 ) {
                                                     Icon(
                                                         imageVector = BunchIcons.FileFill,
-                                                        contentDescription = message.text,
+                                                        contentDescription = displayName,
                                                         tint = bubbleFg.copy(alpha = 0.8f),
                                                         modifier = Modifier.size(34.dp),
                                                     )
                                                     Text(
-                                                        text = file.fileName.ifBlank { message.text.ifBlank { "Image" } },
+                                                        text = displayName,
                                                         color = bubbleFg.copy(alpha = 0.9f),
                                                         fontFamily = HankenGrotesk,
                                                         fontWeight = FontWeight.SemiBold,
@@ -420,34 +429,23 @@ internal fun ChatMessageRow(
                                                     )
                                                 }
                                             }
-                                            DownloadActionBadge(
-                                                state = dlState,
-                                                progress = downloadProgress ?: 0f,
-                                                onClick = onDownloadClick,
-                                                containerColor = Color.Black.copy(alpha = 0.56f),
-                                                contentColor = Color.White,
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(4.dp),
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.BottomStart)
-                                                    .padding(6.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(Color.Black.copy(alpha = 0.55f))
-                                                    .padding(horizontal = 7.dp, vertical = 2.dp),
-                                            ) {
-                                                Text(
-                                                    text = when (dlState) {
-                                                        DownloadBadgeState.DOWNLOADING -> "Downloading $dlPercent%"
-                                                        DownloadBadgeState.DONE -> "Saved · ${file.size}"
-                                                        DownloadBadgeState.IDLE -> file.size
-                                                    },
-                                                    color = Color.White,
-                                                    fontFamily = HankenGrotesk,
-                                                    fontSize = 11.sp,
-                                                )
+                                            if (file.isGif || file.size.isNotBlank()) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomStart)
+                                                        .padding(6.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(Color.Black.copy(alpha = 0.55f))
+                                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                                ) {
+                                                    Text(
+                                                        text = if (file.isGif) "GIF" else file.size,
+                                                        color = Color.White,
+                                                        fontFamily = HankenGrotesk,
+                                                        fontWeight = if (file.isGif) FontWeight.Bold else FontWeight.Normal,
+                                                        fontSize = 11.sp,
+                                                    )
+                                                }
                                             }
                                         }
                                         if (message.text.isNotBlank() && message.text != "attachment") {
@@ -468,11 +466,8 @@ internal fun ChatMessageRow(
                                             .widthIn(min = 224.dp)
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(Color(0x33888888))
-                                            .clickable {
-                                                if (isDownloaded && !file.uriString.isNullOrBlank()) onFileClick()
-                                                else onDownloadClick()
-                                            }
-                                            .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                            .clickable { onFileClick() }
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
@@ -492,7 +487,7 @@ internal fun ChatMessageRow(
                                         }
                                         Column(modifier = Modifier.weight(1f, fill = false)) {
                                             Text(
-                                                text = highlightedText,
+                                                text = highlightedFileName,
                                                 color = bubbleFg,
                                                 fontFamily = HankenGrotesk,
                                                 fontWeight = FontWeight.Bold,
@@ -501,11 +496,7 @@ internal fun ChatMessageRow(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
-                                                text = when (dlState) {
-                                                    DownloadBadgeState.DOWNLOADING -> "Downloading… $dlPercent%"
-                                                    DownloadBadgeState.DONE -> if (!file.uriString.isNullOrBlank()) "Saved · Tap to play" else "Saved · ${file.size}"
-                                                    DownloadBadgeState.IDLE -> "Video · $ext · ${file.size}"
-                                                },
+                                                text = if (mediaDetail.isNotBlank()) "Video · $mediaDetail" else "Video",
                                                 color = bubbleFg.copy(alpha = 0.8f),
                                                 fontFamily = HankenGrotesk,
                                                 fontSize = 12.sp,
@@ -513,13 +504,6 @@ internal fun ChatMessageRow(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
-                                        DownloadActionBadge(
-                                            state = dlState,
-                                            progress = downloadProgress ?: 0f,
-                                            onClick = onDownloadClick,
-                                            containerColor = if (message.isMe) Color.White.copy(alpha = 0.22f) else colors.hot.copy(alpha = 0.14f),
-                                            contentColor = if (message.isMe) Color.White else colors.hot,
-                                        )
                                     }
                                 }
                                 else -> {
@@ -528,11 +512,8 @@ internal fun ChatMessageRow(
                                             .widthIn(min = 220.dp)
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(Color(0x33888888))
-                                            .clickable {
-                                                if (isDownloaded && !file.uriString.isNullOrBlank()) onFileClick()
-                                                else onDownloadClick()
-                                            }
-                                            .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                            .clickable { onFileClick() }
+                                            .padding(start = 10.dp, end = if (showDownloadBadge) 6.dp else 12.dp, top = 8.dp, bottom = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
@@ -544,7 +525,7 @@ internal fun ChatMessageRow(
                                         )
                                         Column(modifier = Modifier.weight(1f, fill = false)) {
                                             Text(
-                                                text = highlightedText,
+                                                text = highlightedFileName,
                                                 color = bubbleFg,
                                                 fontFamily = HankenGrotesk,
                                                 fontWeight = FontWeight.Bold,
@@ -553,10 +534,12 @@ internal fun ChatMessageRow(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
-                                                text = when (dlState) {
-                                                    DownloadBadgeState.DOWNLOADING -> "Downloading… $dlPercent%"
-                                                    DownloadBadgeState.DONE -> if (!file.uriString.isNullOrBlank()) "Saved · Tap to open" else "Saved · ${file.size}"
-                                                    DownloadBadgeState.IDLE -> "$ext file, ${file.size}"
+                                                text = if (!showDownloadBadge) {
+                                                    if (mediaDetail.isNotBlank()) "$mediaDetail" else "File"
+                                                } else when (dlState) {
+                                                    DownloadBadgeState.DOWNLOADING -> if (downloadHasTotalSize && dlPercent > 0) "Downloading… $dlPercent%" else "Downloading…"
+                                                    DownloadBadgeState.DONE -> "Saved · Tap to open"
+                                                    DownloadBadgeState.IDLE -> if (mediaDetail.isNotBlank()) "$ext file, ${file.size}" else file.size
                                                 },
                                                 color = bubbleFg.copy(alpha = 0.78f),
                                                 fontFamily = HankenGrotesk,
@@ -565,13 +548,18 @@ internal fun ChatMessageRow(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
-                                        DownloadActionBadge(
-                                            state = dlState,
-                                            progress = downloadProgress ?: 0f,
-                                            onClick = onDownloadClick,
-                                            containerColor = if (message.isMe) Color.White.copy(alpha = 0.22f) else colors.hot.copy(alpha = 0.14f),
-                                            contentColor = if (message.isMe) Color.White else colors.hot,
-                                        )
+                                        if (showDownloadBadge) {
+                                            DownloadActionBadge(
+                                                state = dlState,
+                                                progress = downloadProgress ?: 0f,
+                                                hasTotalSize = downloadHasTotalSize,
+                                                onClick = onDownloadClick,
+                                                containerColor = colors.hot.copy(alpha = 0.14f),
+                                                doneContainerColor = colors.hot,
+                                                contentColor = colors.hot,
+                                                doneContentColor = if (colors.isDark) colors.bg else Color.White,
+                                            )
+                                        }
                                     }
                                 }
                             }

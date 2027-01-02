@@ -18,33 +18,33 @@ internal class SignedUrlCache(
 ) {
     private data class Entry(val url: String, val expiresAtMs: Long)
 
+    private val lock = Any()
     private val entries = ConcurrentHashMap<String, Entry>()
-    @Volatile
     private var owner: String? = null
 
     /** Drops cached URLs when the account changes so one account never sees another's links. */
-    fun syncOwner(userId: String?) {
+    fun syncOwner(userId: String?) = synchronized(lock) {
         if (owner != userId) {
             entries.clear()
             owner = userId
         }
     }
 
-    fun freshUrl(path: String): String? {
+    fun freshUrl(path: String): String? = synchronized(lock) {
         val entry = entries[path] ?: return null
-        return entry.url.takeIf { entry.expiresAtMs - clock() > minRemaining.inWholeMilliseconds }
+        entry.url.takeIf { entry.expiresAtMs - clock() > minRemaining.inWholeMilliseconds }
     }
 
     /** Last known URL even if near expiry, used as a fallback when signing fails. */
-    fun anyUrl(path: String): String? = entries[path]?.url
+    fun anyUrl(path: String): String? = synchronized(lock) { entries[path]?.url }
 
-    fun remember(path: String, url: String?) {
+    fun remember(path: String, url: String?) = synchronized(lock) {
         if (url.isNullOrBlank()) return
         val expiresAtMs = expiryFromUrl(url) ?: (clock() + defaultTtl.inWholeMilliseconds)
         entries[path] = Entry(url, expiresAtMs)
     }
 
-    fun clear() = entries.clear()
+    fun clear() = synchronized(lock) { entries.clear() }
 
     companion object {
         /**
@@ -54,19 +54,24 @@ internal class SignedUrlCache(
          * conservatively.
          */
         internal fun expiryFromUrl(url: String): Long? {
-            val queryT = Regex("[?&]t=(\\d+)").find(url)?.groupValues?.getOrNull(1)?.toLongOrNull()
-            if (queryT != null) return queryT * 1000L
+            // Check JWT exp first so a cache-busting `?t=` alongside `?token=` is not mistaken for expiry.
             val token = Regex("[?&]token=([A-Za-z0-9._-]+)").find(url)?.groupValues?.getOrNull(1)
-                ?: return null
-            val payload = token.split('.').getOrNull(1) ?: return null
-            return runCatching {
-                val padded = payload.replace('-', '+').replace('_', '/').let {
-                    it + "=".repeat((4 - it.length % 4) % 4)
+            if (token != null) {
+                val payload = token.split('.').getOrNull(1)
+                val expMs = payload?.let {
+                    runCatching {
+                        val padded = it.replace('-', '+').replace('_', '/').let { s ->
+                            s + "=".repeat((4 - s.length % 4) % 4)
+                        }
+                        val claims = String(Base64.getDecoder().decode(padded), Charsets.UTF_8)
+                        Regex("\"exp\"\\s*:\\s*(\\d+)").find(claims)?.groupValues?.getOrNull(1)
+                            ?.toLongOrNull()?.takeIf { exp -> exp > 0 }?.times(1000L)
+                    }.getOrNull()
                 }
-                val claims = String(Base64.getDecoder().decode(padded), Charsets.UTF_8)
-                Regex("\"exp\"\\s*:\\s*(\\d+)").find(claims)?.groupValues?.getOrNull(1)
-                    ?.toLongOrNull()?.takeIf { it > 0 }?.times(1000L)
-            }.getOrNull()
+                if (expMs != null) return expMs
+            }
+            val queryT = Regex("[?&]t=(\\d+)").find(url)?.groupValues?.getOrNull(1)?.toLongOrNull()
+            return queryT?.times(1000L)
         }
     }
 }

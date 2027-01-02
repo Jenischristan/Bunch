@@ -12,6 +12,7 @@ import com.bunch.data.OnboardingStep
 import com.bunch.data.SheetAction
 import com.bunch.push.PushRegistrarHolder
 import com.bunch.workspace.WorkspaceEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
@@ -136,6 +137,8 @@ internal fun BunchViewModel.submitLoginImpl(password: String) {
             finishAuth()
             startRemoteSync()
             startPresenceHeartbeat()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             setOnboardingError(errorMessage(e, "That password doesn’t match."))
         }
@@ -175,6 +178,8 @@ internal fun BunchViewModel.submitForgotPasswordImpl(codeInput: String, newPw: S
                     onboardingError = "",
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             setOnboardingError(errorMessage(e, "That recovery code doesn’t match."))
         }
@@ -318,6 +323,8 @@ internal fun BunchViewModel.submitProfileStepImpl(dob: String, bio: String, agre
                     onboardingError = "",
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             setOnboardingError(errorMessage(e, "Couldn’t create your account."))
         }

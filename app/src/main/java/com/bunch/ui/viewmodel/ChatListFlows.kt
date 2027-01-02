@@ -7,6 +7,7 @@ import com.bunch.data.MainTab
 import com.bunch.data.OnboardingStep
 import com.bunch.data.PreviewMode
 import com.bunch.data.SheetAction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -51,20 +52,26 @@ internal fun BunchViewModel.retryLoadChatsImpl() {
     }
     viewModelScope.launch {
         try {
-            repo.awaitSession()
-            if (repo.currentUserId() != null && !repo.isSessionValid()) {
+            val userId = repo.awaitSession()
+            if (userId != null && !repo.isSessionValid()) {
                 handleRemoteSignOut()
                 return@launch
             }
-            if (repo.currentUserId() == null) {
-                updateUiState {
-                    it.copy(showOnboarding = true, onboardingStep = OnboardingStep.WELCOME)
+            if (userId == null) {
+                if (_state.value.chats.isEmpty()) {
+                    updateUiState {
+                        it.copy(showOnboarding = true, onboardingStep = OnboardingStep.WELCOME)
+                    }
+                } else {
+                    goOffline("Offline — showing saved chats")
                 }
                 return@launch
             }
             applySync(repo.syncWorkspace(deviceKey))
             startRemoteSync()
             if (needsHeartbeat) startPresenceHeartbeat()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             val hasCachedChats = _state.value.chats.isNotEmpty()
             updateUiState {

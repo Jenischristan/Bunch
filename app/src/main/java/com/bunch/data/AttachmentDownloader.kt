@@ -1,28 +1,29 @@
 package com.bunch.data
 
-import android.content.ContentValues
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 /**
- * Downloads a chat attachment from its signed storage URL into a file on this device.
+ * Downloads chat attachments from their signed storage URLs straight into the app's private
+ * internal storage (`filesDir/downloads/`).
  *
- * The body is streamed straight to disk so a large file is never held in memory, and the
- * reported byte counts are what the download badge renders as progress.
+ * The response body is streamed directly to disk so large files are never held in memory, and
+ * the byte counts reported via `onProgress` drive the live percentage in the download badge.
  */
 internal object AttachmentDownloader {
 
     private const val BUFFER_SIZE = 64 * 1024
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 30_000
+    private const val INTERNAL_DOWNLOADS_DIR = "downloads"
 
     /**
      * Streams [url] into [destination], calling [onProgress] with `(bytesRead, totalBytes)`.
@@ -31,7 +32,12 @@ internal object AttachmentDownloader {
      * @return the number of bytes written.
      */
     fun stream(url: String, destination: File, onProgress: (Long, Long) -> Unit): Long {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        val parsed = URL(url)
+        val protocol = parsed.protocol.lowercase()
+        require(protocol == "http" || protocol == "https") {
+            "Unsupported attachment URL scheme: $protocol"
+        }
+        val connection = (parsed.openConnection() as HttpURLConnection).apply {
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
             instanceFollowRedirects = true
@@ -43,6 +49,7 @@ internal object AttachmentDownloader {
             val total = connection.contentLengthLong
             var read = 0L
             destination.parentFile?.mkdirs()
+            onProgress(0L, total)
             connection.inputStream.use { input ->
                 destination.outputStream().use { output ->
                     val buffer = ByteArray(BUFFER_SIZE)
@@ -68,7 +75,7 @@ internal object AttachmentDownloader {
 
     /**
      * Strips directory components and unsafe characters from a remote attachment name so it can
-     * never escape the destination directory or break MediaStore insertion.
+     * never escape the destination directory.
      */
     internal fun sanitizeDownloadFileName(raw: String?): String {
         val base = raw.orEmpty().substringAfterLast('/').substringAfterLast('\\').trim()
@@ -76,6 +83,59 @@ internal object AttachmentDownloader {
             if (ch.isLetterOrDigit() || ch == '.' || ch == '_' || ch == '-') ch else '_'
         }.joinToString("").trim('.', '_')
         return cleaned.take(120).takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "attachment"
+    }
+
+    /** Deterministic, path-safe directory name for a message inside `filesDir/downloads/`. */
+    private fun messageFolder(context: Context, messageId: String): File {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(messageId.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+            .take(24)
+        return File(File(context.filesDir, INTERNAL_DOWNLOADS_DIR), digest)
+    }
+
+    /** Returns a FileProvider URI if this message's attachment is already saved in internal storage. */
+    fun existingSavedFile(context: Context, messageId: String, fileName: String): Uri? {
+        if (messageId.isBlank()) return null
+        val target = File(messageFolder(context, messageId), sanitizeDownloadFileName(fileName))
+        if (!target.isFile || target.length() <= 0L) return null
+        return runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
+        }.getOrNull()
+    }
+
+    /**
+     * Saves a finished download inside the app's private internal storage (`filesDir/downloads/`)
+     * and returns a FileProvider URI another app can open when the user taps the file.
+     */
+    fun publish(
+        context: Context,
+        source: File,
+        fileName: String,
+        @Suppress("UNUSED_PARAMETER") mimeType: String?,
+        messageId: String = "",
+    ): Uri? {
+        val name = sanitizeDownloadFileName(fileName)
+        val dir = if (messageId.isNotBlank()) {
+            messageFolder(context, messageId)
+        } else {
+            File(context.filesDir, INTERNAL_DOWNLOADS_DIR)
+        }
+        if (!dir.exists() && !dir.mkdirs()) return null
+        val target = if (messageId.isNotBlank()) File(dir, name) else uniqueTarget(dir, name)
+        val tmp = File(dir, "$name.tmp")
+        return runCatching {
+            source.inputStream().use { input ->
+                tmp.outputStream().use { output -> input.copyTo(output, BUFFER_SIZE) }
+            }
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
+        }.onFailure {
+            runCatching { tmp.delete() }
+        }.getOrNull()
     }
 
     /** Picks a non-colliding file name in [dir], preserving the extension. */
@@ -91,44 +151,16 @@ internal object AttachmentDownloader {
         return candidate
     }
 
-    /**
-     * Copies a finished download into the shared Downloads folder (API 29+) or the app's
-     * external files directory, returning a URI another app can open.
-     */
-    fun publish(context: Context, source: File, fileName: String, mimeType: String?): Uri? {
-        val name = sanitizeDownloadFileName(fileName)
-        val type = mimeType?.takeIf { it.isNotBlank() && it != "*/*" } ?: "application/octet-stream"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, name)
-                put(MediaStore.Downloads.MIME_TYPE, type)
-                put(MediaStore.Downloads.IS_PENDING, 1)
-            }
-            val uri = runCatching {
-                context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            }.getOrNull()
-            if (uri != null) {
-                val written = runCatching {
-                    val out = context.contentResolver.openOutputStream(uri) ?: error("No output stream")
-                    out.use { stream ->
-                        source.inputStream().use { input -> input.copyTo(stream, BUFFER_SIZE) }
-                    }
-                    values.clear()
-                    values.put(MediaStore.Downloads.IS_PENDING, 0)
-                    context.contentResolver.update(uri, values, null, null)
-                    true
-                }.getOrDefault(false)
-                if (written) return uri
-                runCatching { context.contentResolver.delete(uri, null, null) }
-            }
+    /** Evaluates the user's Auto-download files preference against the current network state. */
+    fun shouldAutoDownload(context: Context, setting: String): Boolean = when (setting) {
+        "Always" -> true
+        "Never" -> false
+        else -> { // "Wi-Fi only"
+            val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
         }
-        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
-        val target = uniqueTarget(dir, name)
-        return runCatching {
-            source.inputStream().use { input ->
-                target.outputStream().use { output -> input.copyTo(output, BUFFER_SIZE) }
-            }
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
-        }.getOrNull()
     }
 }
