@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.bunch.ui.components.BunchKittyMascot
 import com.bunch.ui.components.BunchWordmarkText
 import com.bunch.ui.theme.BunchTheme
+import com.bunch.ui.theme.LocalUiScale
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -36,6 +37,7 @@ fun SplashScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = BunchTheme.colors
+    val uiScale = LocalUiScale.current
     var wordVisible by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -57,11 +59,11 @@ fun SplashScreen(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             BunchKittyMascot(
                 modifier = Modifier
-                    .width(210.dp)
-                    .height(150.dp),
+                    .width(210.dp * uiScale)
+                    .height(150.dp * uiScale),
                 animateWhiskers = true,
             )
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(28.dp * uiScale))
             AnimatedVisibility(
                 visible = wordVisible,
                 enter = fadeIn(tween(320)) + scaleIn(initialScale = 0.94f, animationSpec = tween(320)),
@@ -69,8 +71,8 @@ fun SplashScreen(
                 BunchWordmarkText(
                     tint = colors.ink,
                     modifier = Modifier
-                        .width(210.dp)
-                        .height(60.dp),
+                        .width(210.dp * uiScale)
+                        .height(60.dp * uiScale),
                 )
             }
         }

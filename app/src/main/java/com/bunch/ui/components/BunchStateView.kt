@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bunch.ui.theme.BunchTheme
 import com.bunch.ui.theme.HankenGrotesk
+import com.bunch.ui.theme.LocalUiScale
 
 
 
@@ -36,16 +37,17 @@ fun BunchStateView(
     catAnim: BunchCatAnim? = null,
 ) {
     val colors = BunchTheme.colors
+    val uiScale = LocalUiScale.current
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = if (catAnim != null) 36.dp else 56.dp),
+            .padding(horizontal = 32.dp * uiScale, vertical = (if (catAnim != null) 36.dp else 56.dp) * uiScale),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (catAnim != null) {
             BunchAnimatedCat(
                 anim = catAnim,
-                modifier = Modifier.size(144.dp),
+                modifier = Modifier.size(144.dp * uiScale),
             )
             Spacer(modifier = Modifier.height(6.dp))
         }
@@ -54,7 +56,7 @@ fun BunchStateView(
             color = colors.ink,
             fontFamily = HankenGrotesk,
             fontWeight = FontWeight.Bold,
-            fontSize = 19.2.sp,
+            fontSize = (19.2f * uiScale).sp,
             textAlign = TextAlign.Center,
         )
         Spacer(modifier = Modifier.height(4.dp))
@@ -62,7 +64,7 @@ fun BunchStateView(
             text = subtitle,
             color = colors.soft,
             fontFamily = HankenGrotesk,
-            fontSize = 15.5.sp,
+            fontSize = (15.5f * uiScale).sp,
             textAlign = TextAlign.Center,
         )
         if (buttonLabel != null && onButtonClick != null) {

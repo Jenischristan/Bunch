@@ -42,7 +42,7 @@ internal fun BunchViewModel.openChatImpl(chatId: String) {
             chatSearchOpen = false,
             chatSearchQuery = "",
             showMainMenu = false,
-            selectedChatRowId = null,
+            selectedChatRowIds = emptySet(),
         )
     }
     runCatching { PushNotifierHolder.get(getApplication()).cancel(chatId) }

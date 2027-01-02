@@ -432,7 +432,7 @@ internal fun BunchViewModel.performLogoutImpl() {
             profileOpen = false,
             settingsPath = emptyList(),
             newChatRoute = null,
-            selectedChatRowId = null,
+            selectedChatRowIds = emptySet(),
             showMainMenu = false,
             currentTab = MainTab.CHATS,
             appLockEnabled = false,

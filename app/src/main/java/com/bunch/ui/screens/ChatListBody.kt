@@ -21,7 +21,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -53,6 +55,7 @@ import com.bunch.ui.components.BunchStateView
 import com.bunch.ui.components.ChatAvatar
 import com.bunch.ui.theme.BunchTheme
 import com.bunch.ui.theme.HankenGrotesk
+import com.bunch.ui.theme.LocalUiScale
 
 
 
@@ -177,17 +180,17 @@ internal fun ChatListBody(
                     items(filtered, key = { it.id }, contentType = { "chat_row" }) { item ->
                         ChatRowItem(
                             item = item,
-                            isSelectedProvider = { state.selectedChatRowId == item.id },
+                            isSelectedProvider = { item.id in state.selectedChatRowIds },
                             onClick = {
-                                if (state.selectedChatRowId != null) {
-                                    vm.selectChatRow(if (state.selectedChatRowId == item.id) null else item.id)
+                                if (state.selectedChatRowIds.isNotEmpty()) {
+                                    vm.toggleChatRowSelection(item.id)
                                 } else {
                                     vm.openChat(item.id)
                                 }
                             },
                             onLongClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                vm.selectChatRow(item.id)
+                                vm.toggleChatRowSelection(item.id)
                             },
                         )
                     }
@@ -207,8 +210,10 @@ internal fun ChatRowItem(
     onLongClick: () -> Unit,
 ) {
     val colors = BunchTheme.colors
+    val uiScale = LocalUiScale.current
     val isSelected = isSelectedProvider()
     val rowBg = if (isSelected) colors.hot.copy(alpha = 0.28f) else Color.Transparent
+    val avatarSize = 54.dp * uiScale
 
     Row(
         modifier = Modifier
@@ -220,19 +225,39 @@ internal fun ChatRowItem(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(horizontal = if (isSelected) 8.dp else 16.dp, vertical = 11.dp)
+            .padding(horizontal = if (isSelected) 8.dp else 16.dp * uiScale, vertical = 11.dp * uiScale)
             .testTag("chat_row_${item.id}"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp * uiScale),
     ) {
-        ChatAvatar(
-            avatars = item.avatar,
-            name = item.name,
-            size = 54.dp,
-            colorIndex = item.colorIndex,
-            isOnline = item.isOnline,
-            onlineBorderColor = colors.bg,
-        )
+        Box(modifier = Modifier.size(avatarSize)) {
+            ChatAvatar(
+                avatars = item.avatar,
+                name = item.name,
+                size = avatarSize,
+                colorIndex = item.colorIndex,
+                isOnline = item.isOnline && !isSelected,
+                onlineBorderColor = colors.bg,
+            )
+            if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .align(Alignment.BottomEnd)
+                        .clip(CircleShape)
+                        .background(colors.hot)
+                        .border(2.dp, colors.bg, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Selected",
+                        tint = if (colors.isDark) colors.bg else Color.White,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+            }
+        }
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -243,7 +268,7 @@ internal fun ChatRowItem(
                     color = colors.ink,
                     fontFamily = HankenGrotesk,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 17.3.sp,
+                    fontSize = (17.3f * uiScale).sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
@@ -284,7 +309,7 @@ internal fun ChatRowItem(
                     },
                     color = colors.soft,
                     fontFamily = HankenGrotesk,
-                    fontSize = 15.2.sp,
+                    fontSize = (15.2f * uiScale).sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -301,7 +326,7 @@ internal fun ChatRowItem(
                 color = if (item.unreadCount > 0) colors.hot else colors.soft,
                 fontFamily = HankenGrotesk,
                 fontWeight = if (item.unreadCount > 0) FontWeight.Bold else FontWeight.Normal,
-                fontSize = 12.8.sp,
+                fontSize = (12.8f * uiScale).sp,
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,

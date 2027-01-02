@@ -65,6 +65,7 @@ import com.bunch.ui.theme.HankenGrotesk
 import com.bunch.ui.theme.LagoonChatDanger
 import com.bunch.ui.theme.LightSearchBg
 import com.bunch.ui.theme.LightSearchPlaceholder
+import com.bunch.ui.theme.LocalUiScale
 
 
 
@@ -76,14 +77,17 @@ fun MainShellScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = BunchTheme.colors
+    val uiScale = LocalUiScale.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val themeBtnCoords = remember { ThemeCoordinatesHolder() }
-    val selectedRow = state.selectedChatRow
+    val selectedRows = state.selectedChatRows
+    val isSelecting = selectedRows.isNotEmpty()
+    val actionableRows = selectedRows.filterNot { it.isSupport }
 
-    BackHandler(enabled = state.showMainMenu || selectedRow != null || state.currentTab == MainTab.FAVOURITES) {
+    BackHandler(enabled = state.showMainMenu || isSelecting || state.currentTab == MainTab.FAVOURITES) {
         when {
             state.showMainMenu -> vm.setMainMenuOpen(false)
-            selectedRow != null -> vm.selectChatRow(null)
+            isSelecting -> vm.clearSelectedChatRows()
             state.currentTab == MainTab.FAVOURITES -> vm.selectTab(MainTab.CHATS)
         }
     }
@@ -123,11 +127,16 @@ fun MainShellScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
+                    .padding(
+                        start = (if (isSelecting) 6.dp else 16.dp * uiScale),
+                        end = (if (isSelecting) 6.dp else 16.dp * uiScale),
+                        top = 12.dp * uiScale,
+                        bottom = 10.dp * uiScale,
+                    ),
             ) {
                 AnimatedContent(
                     targetState = when {
-                        selectedRow != null -> "sel"
+                        isSelecting -> "sel"
                         state.currentTab == MainTab.FAVOURITES -> "fav"
                         else -> "main"
                     },
@@ -164,14 +173,16 @@ fun MainShellScreen(
                         }
 
                         "sel" -> {
-                            val row = selectedRow
+                            val singleRow = selectedRows.singleOrNull()
+                            val allPinned = actionableRows.isNotEmpty() && actionableRows.all { it.isPinned }
+                            val allFav = actionableRows.isNotEmpty() && actionableRows.all { it.isFav }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                IconButton(onClick = { vm.selectChatRow(null) }) {
+                                IconButton(onClick = { vm.clearSelectedChatRows() }) {
                                     Icon(
                                         imageVector = BunchIcons.CloseLine,
                                         contentDescription = "Cancel selection",
@@ -180,42 +191,34 @@ fun MainShellScreen(
                                     )
                                 }
                                 Text(
-                                    text = row?.name.orEmpty(),
+                                    text = if (singleRow != null) singleRow.name else "${selectedRows.size} selected",
                                     color = Color.White,
                                     fontFamily = HankenGrotesk,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 17.sp,
+                                    fontSize = (17f * uiScale).sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
-                                if (row?.isSupport != true) {
+                                if (actionableRows.isNotEmpty()) {
                                     IconButton(
                                         onClick = { vm.deleteSelectedRow() },
                                         modifier = Modifier.testTag("sel_delete"),
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.White.copy(alpha = 0.92f)),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = BunchIcons.Delete2Fill,
-                                                contentDescription = "Delete chat",
-                                                tint = LagoonChatDanger,
-                                                modifier = Modifier.size(19.dp),
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = BunchIcons.Delete2Fill,
+                                            contentDescription = if (actionableRows.size == 1) "Delete chat" else "Delete selected chats",
+                                            tint = LagoonChatDanger,
+                                            modifier = Modifier.size(22.dp),
+                                        )
                                     }
                                     IconButton(
                                         onClick = { vm.togglePinSelectedRow() },
                                         modifier = Modifier.testTag("sel_pin"),
                                     ) {
                                         Icon(
-                                            imageVector = if (row?.isPinned == true) BunchIcons.PinLine else BunchIcons.PinFill,
-                                            contentDescription = if (row?.isPinned == true) "Unpin chat" else "Pin chat",
+                                            imageVector = if (allPinned) BunchIcons.PinLine else BunchIcons.PinFill,
+                                            contentDescription = if (allPinned) "Unpin chat" else "Pin chat",
                                             tint = Color.White,
                                             modifier = Modifier.size(22.dp),
                                         )
@@ -225,8 +228,8 @@ fun MainShellScreen(
                                         modifier = Modifier.testTag("sel_fav"),
                                     ) {
                                         Icon(
-                                            imageVector = if (row?.isFav == true) BunchIcons.HeartFill else BunchIcons.HeartLine,
-                                            contentDescription = if (row?.isFav == true) "Remove from favourites" else "Add to favourites",
+                                            imageVector = if (allFav) BunchIcons.HeartFill else BunchIcons.HeartLine,
+                                            contentDescription = if (allFav) "Remove from favourites" else "Add to favourites",
                                             tint = Color.White,
                                             modifier = Modifier.size(22.dp),
                                         )
@@ -254,8 +257,9 @@ fun MainShellScreen(
                         ) {
                             BunchLogoWordmark(
                                 modifier = Modifier
-                                    .height(40.dp)
-                                    .width(195.dp),
+                                    .weight(1f, fill = false)
+                                    .height(40.dp * uiScale)
+                                    .widthIn(max = 195.dp * uiScale),
                             )
                             Spacer(modifier = Modifier.weight(1f))
                             IconButton(
@@ -296,12 +300,12 @@ fun MainShellScreen(
                 }
 
                 // Search bar (hidden on Settings tab and while selecting a row)
-                if (state.currentTab != MainTab.SETTINGS && selectedRow == null) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                if (state.currentTab != MainTab.SETTINGS && !isSelecting) {
+                    Spacer(modifier = Modifier.height(10.dp * uiScale))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .height((48f * uiScale).coerceAtLeast(44f).dp)
                             .clip(CircleShape)
                             .background(LightSearchBg)
                             .padding(start = 16.dp, end = if (state.searchQuery.isNotEmpty()) 4.dp else 16.dp),
@@ -320,7 +324,7 @@ fun MainShellScreen(
                                     text = "Search for things",
                                     color = LightSearchPlaceholder,
                                     fontFamily = HankenGrotesk,
-                                    fontSize = 15.5.sp,
+                                    fontSize = (15.5f * uiScale).sp,
                                 )
                             }
                             BasicTextField(
@@ -331,7 +335,7 @@ fun MainShellScreen(
                                 textStyle = TextStyle(
                                     color = Color.White,
                                     fontFamily = HankenGrotesk,
-                                    fontSize = 15.5.sp,
+                                    fontSize = (15.5f * uiScale).sp,
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -388,7 +392,7 @@ fun MainShellScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(60.dp)
+                    .size((60f * uiScale).coerceAtLeast(50f).dp)
                     .clip(CircleShape)
                     .background(colors.fab)
                     .clickable { vm.openNewChatList() }

@@ -80,6 +80,7 @@ import com.bunch.ui.components.BunchIcons
 import com.bunch.ui.theme.BricolageGrotesque
 import com.bunch.ui.theme.BunchTheme
 import com.bunch.ui.theme.HankenGrotesk
+import com.bunch.ui.theme.LocalUiScale
 import java.util.Calendar
 import java.util.Locale
 import androidx.compose.runtime.getValue
@@ -94,6 +95,7 @@ fun OnboardingScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = BunchTheme.colors
+    val uiScale = LocalUiScale.current
     val context = LocalContext.current
 
     // Local transient form inputs keyed by step
@@ -266,23 +268,23 @@ fun OnboardingScreen(
                             OnboardingStep.WELCOME -> {
                                 BunchAnimatedCat(
                                     anim = BunchCatAnim.LOVE_JUMP,
-                                    modifier = Modifier.size(184.dp),
+                                    modifier = Modifier.size(184.dp * uiScale),
                                 )
-                                Spacer(modifier = Modifier.height(14.dp))
+                                Spacer(modifier = Modifier.height(14.dp * uiScale))
                                 Text(
                                     text = "Welcome to Bunch",
                                     color = colors.ink,
                                     fontFamily = BricolageGrotesque,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 23.sp,
+                                    fontSize = (23f * uiScale).sp,
                                     textAlign = TextAlign.Center,
                                 )
-                                Spacer(modifier = Modifier.height(8.dp))
+                                Spacer(modifier = Modifier.height(8.dp * uiScale))
                                 Text(
                                     text = "Chats and plans, all in one place.",
                                     color = colors.soft,
                                     fontFamily = HankenGrotesk,
-                                    fontSize = 14.5.sp,
+                                    fontSize = (14.5f * uiScale).sp,
                                     textAlign = TextAlign.Center,
                                 )
                             }

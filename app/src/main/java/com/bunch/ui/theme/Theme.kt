@@ -387,6 +387,18 @@ private fun buildLagoonColors(dark: Boolean, scheme: AppColorScheme): LagoonColo
 
 val LocalLagoonColors = compositionLocalOf { buildLagoonColors(false, AppColorScheme.LAGOON) }
 
+/**
+ * Width-based visual scale (< 1f only on narrow screens under 400dp) so layouts ported
+ * from wider mobile designs stay proportional without shrinking 48dp touch targets.
+ */
+val LocalUiScale = compositionLocalOf { 1f }
+
+private fun androidx.compose.ui.text.TextStyle.scaled(factor: Float): androidx.compose.ui.text.TextStyle =
+    if (factor >= 0.999f) this else copy(
+        fontSize = fontSize * factor,
+        lineHeight = lineHeight * factor,
+    )
+
 val LagoonShapes = Shapes(
     small = RoundedCornerShape(8.dp),
     medium = RoundedCornerShape(14.dp),
@@ -402,6 +414,26 @@ fun BunchLagoonTheme(
 ) {
     val appScheme = remember(colorSchemeName) { AppColorScheme.fromLabel(colorSchemeName) }
     val lagoon = remember(darkTheme, appScheme) { buildLagoonColors(darkTheme, appScheme) }
+    val uiScale = LocalUiScale.current
+    val scaledTypography = remember(uiScale) {
+        if (uiScale >= 0.999f) {
+            Typography
+        } else {
+            Typography.copy(
+                displayLarge = Typography.displayLarge.scaled(uiScale),
+                headlineSmall = Typography.headlineSmall.scaled(uiScale),
+                titleLarge = Typography.titleLarge.scaled(uiScale),
+                titleMedium = Typography.titleMedium.scaled(uiScale),
+                titleSmall = Typography.titleSmall.scaled(uiScale),
+                bodyLarge = Typography.bodyLarge.scaled(uiScale),
+                bodyMedium = Typography.bodyMedium.scaled(uiScale),
+                bodySmall = Typography.bodySmall.scaled(uiScale),
+                labelLarge = Typography.labelLarge.scaled(uiScale),
+                labelMedium = Typography.labelMedium.scaled(uiScale),
+                labelSmall = Typography.labelSmall.scaled(uiScale),
+            )
+        }
+    }
     val m3Scheme = remember(darkTheme, lagoon) {
         if (darkTheme) {
             darkColorScheme(
@@ -451,7 +483,7 @@ fun BunchLagoonTheme(
     CompositionLocalProvider(LocalLagoonColors provides lagoon) {
         MaterialTheme(
             colorScheme = m3Scheme,
-            typography = Typography,
+            typography = scaledTypography,
             shapes = LagoonShapes,
             content = content,
         )

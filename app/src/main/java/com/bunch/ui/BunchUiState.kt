@@ -80,7 +80,7 @@ data class BunchUiState(
     val previewMode: PreviewMode = PreviewMode.NORMAL,
     val searchQuery: String = "",
     val showMainMenu: Boolean = false,
-    val selectedChatRowId: String? = null,
+    val selectedChatRowIds: Set<String> = emptySet(),
     val backendError: String? = null,
     val isOffline: Boolean = false,
 
@@ -143,7 +143,9 @@ data class BunchUiState(
 ) {
     val activeChat: ChatItem? get() = chats.firstOrNull { it.id == activeChatId }
     val profileChat: ChatItem? get() = profileChatId?.let { id -> chats.firstOrNull { it.id == id } }
-    val selectedChatRow: ChatItem? get() = chats.firstOrNull { it.id == selectedChatRowId }
+    val selectedChatRowId: String? get() = selectedChatRowIds.singleOrNull()
+    val selectedChatRow: ChatItem? get() = selectedChatRowId?.let { id -> chats.firstOrNull { it.id == id } }
+    val selectedChatRows: List<ChatItem> get() = chats.filter { it.id in selectedChatRowIds }
     /** Resolved from [selectedMessageId] on every read so prepended history never shifts selection. */
     val selectedMessageIndex: Int?
         get() = selectedMessageId?.let { id -> activeChat?.history?.indexOfFirst { it.id == id } }

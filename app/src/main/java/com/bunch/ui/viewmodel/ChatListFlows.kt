@@ -20,7 +20,7 @@ internal fun BunchViewModel.selectTabImpl(tab: MainTab) {
         s.copy(
             currentTab = tab,
             tabSlideDir = dir,
-            selectedChatRowId = null,
+            selectedChatRowIds = emptySet(),
             showMainMenu = false,
             settingsPath = emptyList(),
             settingsReturnToProfile = false,
@@ -96,63 +96,155 @@ internal fun BunchViewModel.markAllReadImpl() {
     }
 
 internal fun BunchViewModel.selectChatRowImpl(chatId: String?) {
-    updateUiState { it.copy(selectedChatRowId = chatId) }
+    updateUiState { it.copy(selectedChatRowIds = if (chatId == null) emptySet() else setOf(chatId)) }
     }
+
+internal fun BunchViewModel.toggleChatRowSelectionImpl(chatId: String) {
+    updateUiState { s ->
+        val next = if (chatId in s.selectedChatRowIds) {
+            s.selectedChatRowIds - chatId
+        } else {
+            s.selectedChatRowIds + chatId
+        }
+        s.copy(selectedChatRowIds = next)
+    }
+    }
+
+internal fun BunchViewModel.clearSelectedChatRowsImpl() {
+    updateUiState { it.copy(selectedChatRowIds = emptySet()) }
+    }
+
+internal fun BunchViewModel.selectedNonSupportRowsImpl(): List<ChatItem> =
+    _state.value.selectedChatRows.filterNot { it.isSupport }
 
 internal fun BunchViewModel.selectedNonSupportRowImpl(): ChatItem? =
-    _state.value.selectedChatRow?.takeUnless { it.isSupport }
+    selectedNonSupportRowsImpl().singleOrNull()
 
 internal fun BunchViewModel.togglePinSelectedRowImpl() {
-    val c = selectedNonSupportRowImpl() ?: return
-    val wasPinned = c.isPinned
+    val rows = selectedNonSupportRowsImpl()
+    if (rows.isEmpty()) return
+    val targetPinned = !rows.all { it.isPinned }
+    val ids = rows.mapTo(mutableSetOf()) { it.id }
     updateUiState { s ->
         s.copy(
-            selectedChatRowId = null,
-            chats = s.chats.map { if (it.id == c.id) it.copy(isPinned = !wasPinned) else it },
+            selectedChatRowIds = emptySet(),
+            chats = s.chats.map { if (it.id in ids) it.copy(isPinned = targetPinned) else it },
         )
     }
-    syncChatPrefs(c.id, WorkspaceCommand.ChatPreferences(pinned = !wasPinned))
-    showToast(if (wasPinned) "Chat unpinned" else "Chat pinned")
+    rows.forEach { syncChatPrefs(it.id, WorkspaceCommand.ChatPreferences(pinned = targetPinned)) }
+    showToast(
+        when {
+            rows.size == 1 && targetPinned -> "Chat pinned"
+            rows.size == 1 -> "Chat unpinned"
+            targetPinned -> "${rows.size} chats pinned"
+            else -> "${rows.size} chats unpinned"
+        }
+    )
     }
 
 internal fun BunchViewModel.toggleFavSelectedRowImpl() {
-    val c = selectedNonSupportRowImpl() ?: return
-    val wasFav = c.isFav
+    val rows = selectedNonSupportRowsImpl()
+    if (rows.isEmpty()) return
+    val targetFav = !rows.all { it.isFav }
+    val ids = rows.mapTo(mutableSetOf()) { it.id }
     updateUiState { s ->
         s.copy(
-            selectedChatRowId = null,
-            chats = s.chats.map { if (it.id == c.id) it.copy(isFav = !wasFav) else it },
+            selectedChatRowIds = emptySet(),
+            chats = s.chats.map { if (it.id in ids) it.copy(isFav = targetFav) else it },
         )
     }
-    syncChatPrefs(c.id, WorkspaceCommand.ChatPreferences(favourite = !wasFav))
-    showToast(if (wasFav) "Removed from favourites" else "Added to favourites")
+    rows.forEach { syncChatPrefs(it.id, WorkspaceCommand.ChatPreferences(favourite = targetFav)) }
+    showToast(
+        when {
+            rows.size == 1 && targetFav -> "Added to favourites"
+            rows.size == 1 -> "Removed from favourites"
+            targetFav -> "${rows.size} added to favourites"
+            else -> "${rows.size} removed from favourites"
+        }
+    )
     }
 
 internal fun BunchViewModel.deleteSelectedRowImpl() {
-    val c = selectedNonSupportRowImpl() ?: return
+    val rows = selectedNonSupportRowsImpl()
+    if (rows.isEmpty()) return
+    val single = rows.singleOrNull()
+    val ids = rows.mapTo(mutableSetOf()) { it.id }
     openActionSheet(
-        title = "Delete chat with ${c.name}?",
+        title = if (single != null) "Delete chat with ${single.name}?" else "Delete ${rows.size} chats?",
         actions = listOf(
-            SheetAction("Delete chat", isDanger = true) {
+            SheetAction(if (single != null) "Delete chat" else "Delete ${rows.size} chats", isDanger = true) {
                 updateUiState { s ->
                     s.copy(
-                        selectedChatRowId = null,
-                        chats = s.chats.filterNot { it.id == c.id },
+                        selectedChatRowIds = emptySet(),
+                        chats = s.chats.filterNot { it.id in ids },
                     )
                 }
-                syncChatPrefs(c.id, WorkspaceCommand.ChatPreferences(hidden = true))
+                rows.forEach { syncChatPrefs(it.id, WorkspaceCommand.ChatPreferences(hidden = true)) }
             },
         ),
     )
     }
 
 internal fun BunchViewModel.openSelectedRowMoreImpl() {
-    val c = selectedNonSupportRowImpl() ?: return
+    val rows = selectedNonSupportRowsImpl()
+    if (rows.isEmpty()) return
+    val c = rows.singleOrNull()
+    if (c == null) {
+        val ids = rows.mapTo(mutableSetOf()) { it.id }
+        openActionSheet(
+            title = "${rows.size} chats selected",
+            actions = listOf(
+                SheetAction("Mark as unread") {
+                    updateUiState { s ->
+                        s.copy(
+                            selectedChatRowIds = emptySet(),
+                            chats = s.chats.map {
+                                if (it.id in ids) it.copy(unreadCount = if (it.unreadCount > 0) it.unreadCount else 1) else it
+                            },
+                        )
+                    }
+                    rows.forEach { row ->
+                        remoteCall(refresh = false) {
+                            it.submit(WorkspaceCommand.ManageChat(WorkspaceCommand.ChatAction.MarkUnread(row.id)))
+                        }
+                    }
+                },
+                SheetAction("Export chats") {
+                    exportChats(rows)
+                    clearSelectedChatRows()
+                },
+                SheetAction("Clear chats", isDanger = true) {
+                    later {
+                        openActionSheet(
+                            title = "Clear messages in ${rows.size} chats?",
+                            actions = listOf(
+                                SheetAction("Clear chats", isDanger = true) {
+                                    val nowIso = java.time.Instant.now().toString()
+                                    updateUiState { s ->
+                                        s.copy(
+                                            selectedChatRowIds = emptySet(),
+                                            chats = s.chats.map {
+                                                if (it.id in ids) it.copy(history = emptyList(), lastMessage = "", lastTime = "", status = null) else it
+                                            },
+                                        )
+                                    }
+                                    rows.forEach { row ->
+                                        syncChatPrefs(row.id, WorkspaceCommand.ChatPreferences(clearedAt = nowIso))
+                                    }
+                                },
+                            ),
+                        )
+                    }
+                },
+            ),
+        )
+        return
+    }
     openActionSheet(
         title = c.name,
         actions = listOf(
             SheetAction("View profile") {
-                selectChatRow(null)
+                clearSelectedChatRows()
                 openProfile(c.id)
             },
             SheetAction("Clear chat") {
@@ -172,17 +264,17 @@ internal fun BunchViewModel.openSelectedRowMoreImpl() {
                 label = if (c.isBlocked) "Unblock" else if (c.isGroup) "Block group" else "Block user",
                 isDanger = !c.isBlocked,
             ) {
-                selectChatRow(null)
+                clearSelectedChatRows()
                 askBlock(c.id)
             },
             SheetAction("Export chat") {
                 exportChats(listOf(c))
-                selectChatRow(null)
+                clearSelectedChatRows()
             },
             SheetAction("Mark as unread") {
                 updateUiState { s ->
                     s.copy(
-                        selectedChatRowId = null,
+                        selectedChatRowIds = emptySet(),
                         chats = s.chats.map {
                             if (it.id == c.id) it.copy(unreadCount = if (it.unreadCount > 0) it.unreadCount else 1) else it
                         },
@@ -197,7 +289,7 @@ internal fun BunchViewModel.openSelectedRowMoreImpl() {
 internal fun BunchViewModel.clearChatLocallyImpl(chatId: String) {
     updateUiState { s ->
         s.copy(
-            selectedChatRowId = null,
+            selectedChatRowIds = emptySet(),
             chats = s.chats.map {
                 if (it.id == chatId) it.copy(history = emptyList(), lastMessage = "", lastTime = "", status = null) else it
             },

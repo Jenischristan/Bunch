@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import com.bunch.data.MainTab
 import com.bunch.ui.theme.BunchTheme
 import com.bunch.ui.theme.HankenGrotesk
+import com.bunch.ui.theme.LocalUiScale
 import kotlin.math.max
 import kotlin.math.roundToInt
 import androidx.compose.runtime.getValue
@@ -54,6 +55,7 @@ fun BunchTabsBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = BunchTheme.colors
+    val uiScale = LocalUiScale.current
     val tabItems = remember {
         listOf(
             MainTab.CHATS to "Chats",
@@ -92,7 +94,7 @@ fun BunchTabsBar(
             modifier = Modifier
                 .widthIn(max = 340.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp)
+                .padding(horizontal = if (uiScale < 0.95f) 8.dp else 14.dp)
                 .testTag("bottom_tabs"),
         ) {
             Box(
@@ -191,7 +193,7 @@ fun BunchTabsBar(
                                 color = contentColor,
                                 fontFamily = HankenGrotesk,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 11.5.sp,
+                                fontSize = (11.5f * uiScale).sp,
                                 lineHeight = 14.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

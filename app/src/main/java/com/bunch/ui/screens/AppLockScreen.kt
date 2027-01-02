@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -59,6 +60,7 @@ import com.bunch.ui.components.BunchKittyMascot
 import com.bunch.ui.theme.BricolageGrotesque
 import com.bunch.ui.theme.BunchTheme
 import com.bunch.ui.theme.HankenGrotesk
+import com.bunch.ui.theme.LocalUiScale
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -132,17 +134,22 @@ fun AppLockScreen(
         }
     }
 
-    Box(
+    val uiScale = LocalUiScale.current
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(colors.bg)
             .testTag("app_lock_screen"),
     ) {
+        val compact = maxHeight < 680.dp || uiScale < 0.94f
+        val keySize = if (compact) 58.dp else 72.dp
+        val keyGap = if (compact) 10.dp else 14.dp
+        val badgeSize = if (compact) 58.dp else 72.dp
         // Subtle Lagoon gradient halo at the top
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(260.dp)
+                .height(if (compact) 200.dp else 260.dp)
                 .background(
                     Brush.verticalGradient(
                         0f to colors.top.copy(alpha = if (colors.isDark) 0.85f else 0.14f),
@@ -156,7 +163,7 @@ fun AppLockScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 12.dp),
+                .padding(horizontal = 24.dp * uiScale, vertical = if (compact) 8.dp else 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(
@@ -185,7 +192,7 @@ fun AppLockScreen(
             // Mascot / lock badge
             Box(
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(badgeSize)
                     .clip(CircleShape)
                     .background(colors.top),
                 contentAlignment = Alignment.Center,
@@ -202,19 +209,19 @@ fun AppLockScreen(
                         imageVector = BunchIcons.LockFill,
                         contentDescription = "App lock",
                         tint = colors.catFur,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(if (compact) 26.dp else 32.dp),
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(if (compact) 14.dp else 20.dp))
 
             Text(
                 text = title,
                 color = colors.ink,
                 fontFamily = BricolageGrotesque,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 24.sp,
+                fontSize = (24f * uiScale).sp,
                 textAlign = TextAlign.Center,
             )
 
@@ -224,14 +231,14 @@ fun AppLockScreen(
                 text = errorMessage.ifEmpty { subtitle },
                 color = if (errorMessage.isNotEmpty()) colors.danger else colors.soft,
                 fontFamily = HankenGrotesk,
-                fontSize = 14.5.sp,
+                fontSize = (14.5f * uiScale).sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .heightIn(min = 22.dp)
                     .padding(horizontal = 16.dp),
             )
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(if (compact) 18.dp else 28.dp))
 
             // 4-dot PIN indicator
             Row(
@@ -297,8 +304,8 @@ fun AppLockScreen(
                 modifier = Modifier
                     .widthIn(max = 310.dp)
                     .fillMaxWidth()
-                    .padding(bottom = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .padding(bottom = if (compact) 10.dp else 18.dp),
+                verticalArrangement = Arrangement.spacedBy(keyGap),
             ) {
                 rows.forEach { row ->
                     Row(
@@ -308,11 +315,11 @@ fun AppLockScreen(
                     ) {
                         row.forEach { key ->
                             when (key) {
-                                "" -> Spacer(modifier = Modifier.size(72.dp))
+                                "" -> Spacer(modifier = Modifier.size(keySize))
                                 "DEL" -> {
                                     Box(
                                         modifier = Modifier
-                                            .size(72.dp)
+                                            .size(keySize)
                                             .clip(CircleShape)
                                             .clickable(
                                                 enabled = digits.isNotEmpty(),
@@ -329,14 +336,14 @@ fun AppLockScreen(
                                             imageVector = Icons.AutoMirrored.Rounded.Backspace,
                                             contentDescription = "Delete digit",
                                             tint = if (digits.isNotEmpty()) colors.ink else colors.soft.copy(alpha = 0.4f),
-                                            modifier = Modifier.size(24.dp),
+                                            modifier = Modifier.size(if (compact) 22.dp else 24.dp),
                                         )
                                     }
                                 }
                                 else -> {
                                     Box(
                                         modifier = Modifier
-                                            .size(72.dp)
+                                            .size(keySize)
                                             .clip(CircleShape)
                                             .background(colors.fill)
                                             .clickable(
@@ -351,7 +358,7 @@ fun AppLockScreen(
                                             color = colors.ink,
                                             fontFamily = BricolageGrotesque,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 26.sp,
+                                            fontSize = (if (compact) 22f else 26f).sp,
                                         )
                                     }
                                 }

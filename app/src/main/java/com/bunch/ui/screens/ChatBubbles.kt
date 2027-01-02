@@ -46,6 +46,7 @@ import com.bunch.data.SharedContactData
 import com.bunch.ui.components.AvatarPhoto
 import com.bunch.ui.theme.BunchTheme
 import com.bunch.ui.theme.HankenGrotesk
+import com.bunch.ui.theme.LocalUiScale
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -60,13 +61,14 @@ internal fun PollBubbleContent(
     onVote: (String) -> Unit,
 ) {
     val colors = BunchTheme.colors
+    val uiScale = LocalUiScale.current
     val totalVotes = remember(poll) { poll.options.sumOf { it.voters.size } }
     val trackBg = if (isMe) Color.White.copy(alpha = 0.2f) else colors.fill
     val fillBg = if (isMe) Color.White.copy(alpha = 0.36f) else colors.hot.copy(alpha = 0.24f)
 
     Column(
         modifier = Modifier
-            .widthIn(min = 230.dp, max = 270.dp)
+            .widthIn(min = 180.dp * uiScale, max = 270.dp * uiScale)
             .padding(vertical = 2.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -187,9 +189,10 @@ internal fun SharedContactBubbleContent(
     onClick: () -> Unit,
 ) {
     val colors = BunchTheme.colors
+    val uiScale = LocalUiScale.current
     Row(
         modifier = Modifier
-            .widthIn(min = 215.dp, max = 260.dp)
+            .widthIn(min = 175.dp * uiScale, max = 260.dp * uiScale)
             .clip(RoundedCornerShape(12.dp))
             .background(if (isMe) Color.White.copy(alpha = 0.16f) else colors.fill)
             .clickable(onClick = onClick)

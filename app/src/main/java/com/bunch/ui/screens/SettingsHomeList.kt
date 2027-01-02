@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import com.bunch.ui.components.BunchIcons
 import com.bunch.ui.theme.BunchTheme
 import com.bunch.ui.theme.HankenGrotesk
+import com.bunch.ui.theme.LocalUiScale
 import androidx.compose.runtime.Composable
 
 
@@ -33,6 +34,7 @@ import androidx.compose.runtime.Composable
 @Composable
 internal fun SettingsHomeList(onSelect: (String) -> Unit) {
     val colors = BunchTheme.colors
+    val uiScale = LocalUiScale.current
     val menu: List<Triple<String, String, ImageVector>> = remember {
         listOf(
             Triple("devices", "Manage devices", BunchIcons.PhoneLine),
@@ -49,32 +51,32 @@ internal fun SettingsHomeList(onSelect: (String) -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .testTag("settings_home_list"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 108.dp),
+        contentPadding = PaddingValues(start = 16.dp * uiScale, end = 16.dp * uiScale, top = 22.dp * uiScale, bottom = 108.dp),
     ) {
         items(menu, key = { it.first }, contentType = { "settings_row" }) { (key, label, icon) ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 64.dp)
+                    .heightIn(min = (64f * uiScale).coerceAtLeast(52f).dp)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable { onSelect(key) }
-                    .padding(horizontal = 14.dp, vertical = 16.dp)
+                    .padding(horizontal = 14.dp * uiScale, vertical = 14.dp * uiScale)
                     .testTag("settings_item_$key"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp * uiScale),
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
                     tint = colors.ink,
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(28.dp * uiScale),
                 )
                 Text(
                     text = label,
                     color = colors.ink,
                     fontFamily = HankenGrotesk,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 19.sp,
+                    fontSize = (19f * uiScale).sp,
                 )
             }
         }

@@ -18,6 +18,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bunch.ui.BunchViewModel
 import com.bunch.ui.theme.BunchLagoonTheme
+import com.bunch.ui.theme.LocalUiScale
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -193,11 +196,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            BunchLagoonTheme(
-                darkTheme = isDark,
-                colorSchemeName = state.settings.colorScheme,
-            ) {
-                BunchAppRoot(
+            BoxWithConstraints {
+                val uiScale = (maxWidth.value / 400f).coerceIn(0.84f, 1f)
+                CompositionLocalProvider(LocalUiScale provides uiScale) {
+                    BunchLagoonTheme(
+                        darkTheme = isDark,
+                        colorSchemeName = state.settings.colorScheme,
+                    ) {
+                        BunchAppRoot(
                     state = state,
                     vm = vm,
                     onToggleThemeWithReveal = { origin ->
@@ -247,6 +253,8 @@ class MainActivity : ComponentActivity() {
                     },
                     onRequestNotificationPermission = ::requestNotificationPermission,
                 )
+                    }
+                }
             }
         }
     }

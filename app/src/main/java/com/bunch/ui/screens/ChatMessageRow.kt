@@ -64,6 +64,7 @@ import com.bunch.ui.components.DownloadBadgeState
 import com.bunch.ui.components.MessageStatusIcon
 import com.bunch.ui.theme.BunchTheme
 import com.bunch.ui.theme.HankenGrotesk
+import com.bunch.ui.theme.LocalUiScale
 import com.bunch.ui.theme.senderColor
 import kotlinx.coroutines.launch
 
@@ -105,6 +106,7 @@ internal fun ChatMessageRow(
     onEntranceDone: () -> Unit = {},
 ) {
     val colors = BunchTheme.colors
+    val uiScale = LocalUiScale.current
     val isSelected = isSelectedProvider()
     val showPicker = showPickerProvider()
     val highlightedText = remember(message.text, searchQuery) {
@@ -237,7 +239,12 @@ internal fun ChatMessageRow(
                 Row(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.widthIn(max = if (chat.isGroup) 350.dp else 320.dp),
+                    modifier = Modifier
+                        .padding(
+                            start = if (message.isMe) 32.dp else 0.dp,
+                            end = if (message.isMe) 0.dp else 32.dp,
+                        )
+                        .widthIn(max = if (chat.isGroup) 350.dp else 320.dp),
                 ) {
                     if (chat.isGroup && !message.isMe) {
                         AvatarPhoto(
@@ -382,7 +389,7 @@ internal fun ChatMessageRow(
                                 file.isImage || file.isGif -> {
                                     Column(
                                         modifier = Modifier
-                                            .widthIn(min = 190.dp, max = 250.dp)
+                                            .widthIn(min = 160.dp * uiScale, max = 250.dp * uiScale)
                                             .clickable { onFileClick() },
                                         verticalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
@@ -466,7 +473,7 @@ internal fun ChatMessageRow(
                                 file.isVideo -> {
                                     Row(
                                         modifier = Modifier
-                                            .widthIn(min = 224.dp)
+                                            .widthIn(min = 168.dp * uiScale)
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(fileCardBg)
                                             .clickable { onFileClick() }
@@ -512,7 +519,7 @@ internal fun ChatMessageRow(
                                 else -> {
                                     Row(
                                         modifier = Modifier
-                                            .widthIn(min = 220.dp)
+                                            .widthIn(min = 168.dp * uiScale)
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(fileCardBg)
                                             .clickable { onFileClick() }
@@ -572,8 +579,8 @@ internal fun ChatMessageRow(
                                 text = highlightedText,
                                 color = bubbleFg,
                                 fontFamily = HankenGrotesk,
-                                fontSize = (16f * fontScale).sp,
-                                lineHeight = (22f * fontScale).sp,
+                                fontSize = (16f * fontScale * uiScale).sp,
+                                lineHeight = (22f * fontScale * uiScale).sp,
                             )
                         }
                     }

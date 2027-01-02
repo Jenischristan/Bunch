@@ -933,6 +933,8 @@ class BunchViewModel(
     fun retryLoadChats() = retryLoadChatsImpl()
     fun markAllRead() = markAllReadImpl()
     fun selectChatRow(chatId: String?) = selectChatRowImpl(chatId)
+    fun toggleChatRowSelection(chatId: String) = toggleChatRowSelectionImpl(chatId)
+    fun clearSelectedChatRows() = clearSelectedChatRowsImpl()
     fun togglePinSelectedRow() = togglePinSelectedRowImpl()
     fun toggleFavSelectedRow() = toggleFavSelectedRowImpl()
     fun deleteSelectedRow() = deleteSelectedRowImpl()
