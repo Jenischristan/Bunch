@@ -1,9 +1,14 @@
 package com.bunch.ui.screens
 
 import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -101,6 +106,7 @@ internal fun ChatMessageRow(
     downloadProgress: Float? = null,
     downloadHasTotalSize: Boolean = true,
     isDownloaded: Boolean = false,
+    showDoneTick: Boolean = false,
     onDownloadClick: () -> Unit = onFileClick,
     onPendingStatusClick: () -> Unit = {},
     onEntranceDone: () -> Unit = {},
@@ -378,6 +384,7 @@ internal fun ChatMessageRow(
                             }
                             val dlPercent = ((downloadProgress ?: 0f) * 100f).toInt().coerceIn(0, 100)
                             val showDownloadBadge = !message.isMe && !file.isVisualMedia
+                            val renderDownloadBadge = showDownloadBadge && (dlState != DownloadBadgeState.DONE || showDoneTick)
                             val mediaDetail = remember(ext, file.size) {
                                 listOfNotNull(
                                     ext.takeIf { it.isNotBlank() },
@@ -523,7 +530,7 @@ internal fun ChatMessageRow(
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(fileCardBg)
                                             .clickable { onFileClick() }
-                                            .padding(start = 10.dp, end = if (showDownloadBadge) 6.dp else 12.dp, top = 8.dp, bottom = 8.dp),
+                                            .padding(start = 10.dp, end = if (renderDownloadBadge) 6.dp else 12.dp, top = 8.dp, bottom = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
@@ -558,7 +565,11 @@ internal fun ChatMessageRow(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
-                                        if (showDownloadBadge) {
+                                        AnimatedVisibility(
+                                            visible = renderDownloadBadge,
+                                            enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.8f),
+                                            exit = fadeOut(tween(220)) + scaleOut(tween(220), targetScale = 0.8f),
+                                        ) {
                                             DownloadActionBadge(
                                                 state = dlState,
                                                 progress = downloadProgress ?: 0f,

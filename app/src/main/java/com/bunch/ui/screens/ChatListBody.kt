@@ -218,14 +218,14 @@ internal fun ChatRowItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = if (isSelected) 8.dp else 0.dp)
+            .padding(horizontal = if (isSelected) 8.dp else 0.dp, vertical = 3.dp)
             .clip(if (isSelected) RoundedCornerShape(16.dp) else RoundedCornerShape(0.dp))
             .background(rowBg)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(horizontal = if (isSelected) 8.dp else 16.dp * uiScale, vertical = 11.dp * uiScale)
+            .padding(horizontal = if (isSelected) 8.dp else 16.dp * uiScale, vertical = 8.dp * uiScale)
             .testTag("chat_row_${item.id}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp * uiScale),

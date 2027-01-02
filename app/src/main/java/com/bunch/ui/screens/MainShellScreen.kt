@@ -299,8 +299,8 @@ fun MainShellScreen(
                     }
                 }
 
-                // Search bar (hidden on Settings tab and while selecting a row)
-                if (state.currentTab != MainTab.SETTINGS && !isSelecting) {
+                // Search bar (hidden on Settings tab)
+                if (state.currentTab != MainTab.SETTINGS) {
                     Spacer(modifier = Modifier.height(10.dp * uiScale))
                     Row(
                         modifier = Modifier

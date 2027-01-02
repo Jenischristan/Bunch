@@ -8,6 +8,7 @@ import com.bunch.data.ChatMessage
 import com.bunch.data.FileAttachment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -118,16 +119,26 @@ internal fun BunchViewModel.downloadAttachmentImpl(
             if (bytes <= 0L) error("Empty download")
             val uri = AttachmentDownloader.publish(app, temp, name, file.mimeType, messageId)
                 ?: error("Couldn’t save the file")
-            _downloads.putDownload(
-                messageId,
-                AttachmentDownload(
-                    fileName = name,
-                    progress = 1f,
-                    savedUri = uri.toString(),
-                    hasTotalSize = true,
-                ),
+            val savedEntry = AttachmentDownload(
+                fileName = name,
+                progress = 1f,
+                savedUri = uri.toString(),
+                hasTotalSize = true,
+                showDoneTick = true,
             )
+            _downloads.putDownload(messageId, savedEntry)
             if (!silent) showToast("Saved $name")
+            viewModelScope.launch {
+                delay(1800L)
+                _downloads.update { current ->
+                    val latest = current[messageId]
+                    if (latest != null && latest.savedUri == savedEntry.savedUri && latest.showDoneTick) {
+                        current + (messageId to latest.copy(showDoneTick = false))
+                    } else {
+                        current
+                    }
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

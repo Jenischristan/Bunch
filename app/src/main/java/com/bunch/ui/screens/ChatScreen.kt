@@ -524,6 +524,7 @@ fun ChatScreen(
                                     ?.progress,
                                 downloadHasTotalSize = rowDownload?.hasTotalSize ?: true,
                                 isDownloaded = rowDownload?.savedUri != null,
+                                showDoneTick = rowDownload?.showDoneTick == true,
                                 onDownloadClick = { requestAttachment(msg, openWhenDone = false) },
                                 onVotePoll = { optionId -> vm.votePoll(originalIdx, optionId) },
                                 onOpenSharedContact = { name -> vm.startChatWithPerson(name) },
