@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.util.Log
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.IOException
@@ -134,6 +135,7 @@ internal object AttachmentDownloader {
             }
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
         }.onFailure {
+            Log.w("AttachmentDownloader", "Could not publish $name for $messageId", it)
             runCatching { tmp.delete() }
         }.getOrNull()
     }

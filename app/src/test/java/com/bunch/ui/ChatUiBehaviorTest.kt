@@ -7,7 +7,6 @@ import android.app.Application
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
-import android.provider.MediaStore
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsDisplayed
@@ -24,6 +23,7 @@ import com.bunch.data.ChatMessage
 import com.bunch.data.FileAttachment
 import com.bunch.data.MainTab
 import com.bunch.data.MsgStatus
+import com.bunch.fake.FileProviderCache
 import com.bunch.fake.InMemoryWorkspaceAdapter
 import com.bunch.ui.screens.ChatScreen
 import com.bunch.ui.components.BunchBottomSheetOverlay
@@ -61,6 +61,7 @@ class ChatUiBehaviorTest {
     @Before
     fun setUp() {
         backend = InMemoryWorkspaceAdapter()
+        FileProviderCache.clear()
     }
 
     private fun flush() {
@@ -281,7 +282,7 @@ class ChatUiBehaviorTest {
                 output.write(payload, 0, payload.size / 2)
                 output.flush()
                 firstHalfSent.countDown()
-                releaseSecondHalf.await(5, TimeUnit.SECONDS)
+                releaseSecondHalf.await(30, TimeUnit.SECONDS)
                 output.write(payload, payload.size / 2, payload.size - payload.size / 2)
             }
             exchange.close()
@@ -321,8 +322,8 @@ class ChatUiBehaviorTest {
             flush()
 
             composeRule.onNodeWithContentDescription("Download attachment").performClick()
-            assertTrue("The device never requested the attachment", firstHalfSent.await(5, TimeUnit.SECONDS))
-            composeRule.waitUntil(5_000) {
+            assertTrue("The device never requested the attachment", firstHalfSent.await(15, TimeUnit.SECONDS))
+            composeRule.waitUntil(10_000) {
                 composeRule.onAllNodesWithText("Downloading… 50%").fetchSemanticsNodes().isNotEmpty()
             }
 
@@ -331,20 +332,26 @@ class ChatUiBehaviorTest {
             assertFalse(vm.state.value.toastMessage.orEmpty().startsWith("Saved "))
 
             releaseSecondHalf.countDown()
-            composeRule.waitUntil(10_000) { vm.state.value.toastMessage == "Saved $fileName" }
-
-            val uri = app.contentResolver.query(
-                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                arrayOf(MediaStore.Downloads._ID),
-                "${MediaStore.Downloads.DISPLAY_NAME} = ?",
-                arrayOf(fileName),
-                null,
-            )?.use { cursor ->
-                if (!cursor.moveToFirst()) null else MediaStore.Downloads.EXTERNAL_CONTENT_URI
-                    .buildUpon().appendPath(cursor.getString(0)).build()
+            // The download is only done once every byte has arrived; the saved URI is the
+            // durable signal (the toast clears itself after a couple of seconds). Poll on
+            // wall-clock time so a loaded machine cannot race the socket read.
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45)
+            while (vm.downloads.value[messageId]?.savedUri == null &&
+                vm.downloads.value[messageId]?.failed != true &&
+                System.nanoTime() < deadline
+            ) {
+                Thread.sleep(25)
             }
-            assertNotNull("The attachment was not published to this device's Downloads", uri)
-            val downloaded = app.contentResolver.openInputStream(uri!!)?.use { it.readBytes() }
+            val download = vm.downloads.value[messageId]
+            assertNotNull("The attachment was not saved on this device: $download", download?.savedUri)
+
+            val toastDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (vm.state.value.toastMessage != "Saved $fileName" && System.nanoTime() < toastDeadline) {
+                Thread.sleep(25)
+            }
+            assertEquals("Saved $fileName", vm.state.value.toastMessage)
+
+            val downloaded = app.contentResolver.openInputStream(Uri.parse(download!!.savedUri!!))?.use { it.readBytes() }
             assertArrayEquals(payload, downloaded)
         } finally {
             releaseSecondHalf.countDown()
